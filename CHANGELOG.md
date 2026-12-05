@@ -4,6 +4,8 @@ All notable changes to `@configdirector/cli` are documented here. The format fol
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-05
+
 ### Added
 
 - `configdirector tracked-events list --environment <slug>` lists the event names an environment received through `track`, most received first, each with how many events arrived, how many of them carried a context, when the last one arrived and how many metrics read it, under a header row that `--no-headers` leaves out. After the list it says how many events the other names, less received, add up to, when the environment received more names than it counts one by one, and when a daily cap of tracked events was reached, since the events reported after it were not counted. An environment that received nothing says so.
