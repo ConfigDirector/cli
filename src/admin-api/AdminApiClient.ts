@@ -61,6 +61,13 @@ import {
 } from "./segments.js";
 import { TargetingRulesReferenceSchema, type TargetingRulesReference } from "./targeting-rules-reference.js";
 import {
+  TrackedEventCountsSchema,
+  TrackedEventTotalsSchema,
+  type TrackedEventCounts,
+  type TrackedEventsQuery,
+  type TrackedEventTotals,
+} from "./tracked-events.js";
+import {
   ConfigEvaluationSchema,
   type EvaluateConfigRequest,
   type ReceivedConfigEvaluation,
@@ -167,6 +174,12 @@ const tagFilterQuery = (tagFilter: ConfigTagFilter): string => {
       return "?untagged=true";
   }
 };
+
+const trackedEventsQueryParametersOf = (query: TrackedEventsQuery): Record<string, string> => ({
+  windowHours: String(query.windowHours),
+  timezone: query.timezone,
+  sdkKeyKind: query.sdkKeyKind,
+});
 
 type ReplaceTargetingRulesRequest = { [field: string]: unknown; environmentId: string };
 
@@ -469,6 +482,29 @@ export class AdminApiClient {
           method: "DELETE",
         },
       ),
+    );
+  }
+
+  public listTrackedEvents(
+    projectId: string,
+    environmentId: string,
+    query: TrackedEventsQuery,
+  ): Promise<ParsedResponse<TrackedEventTotals>> {
+    return this.get(
+      `/v1/projects/${encodeURIComponent(projectId)}/environments/${encodeURIComponent(environmentId)}/tracked-events?${new URLSearchParams(trackedEventsQueryParametersOf(query))}`,
+      TrackedEventTotalsSchema,
+    );
+  }
+
+  public getTrackedEventCounts(
+    projectId: string,
+    environmentId: string,
+    eventName: string,
+    query: TrackedEventsQuery,
+  ): Promise<ParsedResponse<TrackedEventCounts>> {
+    return this.get(
+      `/v1/projects/${encodeURIComponent(projectId)}/environments/${encodeURIComponent(environmentId)}/tracked-events/counts?${new URLSearchParams({ name: eventName, ...trackedEventsQueryParametersOf(query) })}`,
+      TrackedEventCountsSchema,
     );
   }
 

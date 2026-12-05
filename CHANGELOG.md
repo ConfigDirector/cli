@@ -4,6 +4,12 @@ All notable changes to `@configdirector/cli` are documented here. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- `configdirector tracked-events list --environment <slug>` lists the event names an environment received through `track`, most received first, each with how many events arrived, how many of them carried a context, when the last one arrived and how many metrics read it, under a header row that `--no-headers` leaves out. After the list it says how many events the other names, less received, add up to, when the environment received more names than it counts one by one, and when a daily cap of tracked events was reached, since the events reported after it were not counted. An environment that received nothing says so.
+- `configdirector tracked-events get <name> --environment <slug>` counts one event name: how many events arrived, how many carried a context, when the last one arrived, how many metrics read it, its count per hour or per day, and its last 24 hours by application and by SDK. A name with no events in the window says `No events`, and adds that the other names may include it when they hold events.
+- Both commands count the last 7 days, by the day, unless `--window` names `8h`, `24h` or `48h`, counted by the hour, or `30d`, counted by the day, and count the events reported through client and server SDK keys unless `--sdk-key-kind` names `client` or `server`. Days start at midnight UTC and every time is in UTC. `--json` prints the Admin API's response as received. They need `projects:read`, `environments:read` and `metrics:read`, make three Admin API requests, and never show the events themselves.
+
 ## [0.27.0] - 2026-11-24
 
 ### Changed

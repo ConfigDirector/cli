@@ -1,6 +1,6 @@
-export const utcMinute = (time: string): string => {
-  const isoTime = new Date(time).toISOString();
-  const date = isoTime.slice(0, "yyyy-mm-dd".length);
-  const hoursAndMinutes = isoTime.slice("yyyy-mm-ddT".length, "yyyy-mm-ddThh:mm".length);
-  return `${date} ${hoursAndMinutes} UTC`;
-};
+import { utcDay } from "./utc-day.js";
+
+export const utcHoursAndMinutes = (time: string): string =>
+  new Date(time).toISOString().slice("yyyy-mm-ddT".length, "yyyy-mm-ddThh:mm".length);
+
+export const utcMinute = (time: string): string => `${utcDay(time)} ${utcHoursAndMinutes(time)} UTC`;

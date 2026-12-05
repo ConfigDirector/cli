@@ -1,6 +1,6 @@
 # ConfigDirector CLI
 
-`configdirector` is the command line tool for [ConfigDirector](https://www.configdirector.com), the managed configuration and feature flag service. Commands and output may change before 1.0. This release signs in to one or more organizations, links a repository to a project, lists where the repository's code reads config keys, checks those keys against the project's configs, shows the value a context gets for a config and why, reads a project's environments, configs, targeting rules, segments and metrics, creates and copies configs, replaces a config's targeting rules in an environment, lists an experiment's runs with their results and ships or stops them, archives configs, creates, updates and deletes segments and metrics, uploads the repository's code references to the project, and lists and removes the project's scanned repositories.
+`configdirector` is the command line tool for [ConfigDirector](https://www.configdirector.com), the managed configuration and feature flag service. Commands and output may change before 1.0. This release signs in to one or more organizations, links a repository to a project, lists where the repository's code reads config keys, checks those keys against the project's configs, shows the value a context gets for a config and why, reads a project's environments, configs, targeting rules, segments and metrics, counts the tracked events an environment received, creates and copies configs, replaces a config's targeting rules in an environment, lists an experiment's runs with their results and ships or stops them, archives configs, creates, updates and deletes segments and metrics, uploads the repository's code references to the project, and lists and removes the project's scanned repositories.
 
 The [CLI page of the ConfigDirector docs](https://docs.configdirector.com/integrations/cli) covers the API token, CI setup for GitHub Actions and GitLab, and what each problem `validate` reports means for your build.
 
@@ -489,6 +489,66 @@ Versions of the CLI before 0.23.0 act on the first metric ConfigDirector lists f
 None of them asks for confirmation. An event name or ID no metric has exits with 2 for `update` and `delete`, and so does a metric ConfigDirector refuses, such as one with the same definition as another. With `--json`, `create` and `update` print the metric as the Admin API returned it.
 
 `metrics create` needs `projects:read` and `metrics:create`, `metrics update` needs `projects:read`, `metrics:read` and `metrics:update`, and `metrics delete` needs `projects:read`, `metrics:read` and `metrics:delete`. Without `environments:read`, `metrics update` and `metrics delete` name environments by ID instead of by slug. The change shows in the audit log with the source CLI.
+
+## Count tracked events
+
+```bash
+configdirector tracked-events list --environment production
+configdirector tracked-events get checkout_completed --environment production --window 24h
+```
+
+ConfigDirector counts the tracked events your applications send with the SDK's `track` call, per environment and outside any experiment. These commands read those counts, so you can check that an event arrives, how often and from which application, before a metric or an experiment relies on it. They never show the events themselves.
+
+`tracked-events list` lists the event names the environment received, the most received first, with how many events arrived, how many of them carried a context, when the last one arrived, and how many metrics read each, left empty when none does:
+
+```txt
+NAME                  EVENTS   WITH A CONTEXT   LAST RECEIVED          METRICS
+page_view            210,400          201,880   2026-12-04 21:58 UTC
+add_to_cart           58,210           58,210   2026-12-04 21:58 UTC   1
+checkout_completed    12,480           12,301   2026-12-04 21:55 UTC   2
+signup_completed       2,310            2,310   2026-12-04 21:47 UTC
+legacy_checkout           84               61   2026-11-28 09:12 UTC   1
+
+The daily cap of tracked events from client SDK keys was reached on 2026-12-02 at 18:40 UTC.
+Events reported after a cap is reached are dropped until that day ends in UTC, and are not counted here.
+```
+
+An environment counts its 500 most received event names one by one, and the events of every other name together: when those hold events, a line after the list says how many, as in `Other names, less received, are counted together: 1,204 events.` An environment that received nothing says so, and `--no-headers` leaves out the header row.
+
+`tracked-events get <event name>` counts one event name, exactly as your application passes it to `track`: how many events arrived, how many carried a context and when the last one arrived, how many metrics read it, its count per day, or per hour for a window of 48 hours or less, and its last 24 hours by application and by SDK:
+
+```txt
+checkout_completed in production, last 7 days
+12,480 events, 12,301 with a context, last received 2026-12-04 21:55 UTC
+Read by 2 metrics
+
+DAY          EVENTS
+2026-11-28    1,702
+2026-11-29    1,815
+2026-11-30    1,640
+2026-12-01    2,210
+2026-12-02    2,034
+2026-12-03    1,568
+2026-12-04    1,511
+
+By application, last 24 hours
+storefront-web 4.2.1   1,320
+ios-app 7.0.3            341
+android-app 3.9.0        162
+
+By SDK, last 24 hours
+js-client 1.12.0   1,320
+swift 1.12.0         341
+android 1.11.0       162
+```
+
+A name with no events in the window prints `No events` in place of its counts, and adds that the other names may include it when they hold events. An application or SDK that reported no name shows as `Unknown`, and the events of the versions beyond the 10 most received add up as `Other versions`.
+
+- `--environment <slug>` is required: the slug of the environment whose tracked events to count.
+- `--window` counts the last `8h`, `24h` or `48h` by the hour, or the last `7d` or `30d` by the day. Without it, the last 7 days. Days start at midnight UTC, and every time is in UTC.
+- `--sdk-key-kind` counts only the events reported through `client` or `server` SDK keys. Without it, or with `both`, it counts them all.
+
+With `--json`, both print the Admin API's response as received, which gives the IDs of the metrics that read each name. Both need `projects:read`, `environments:read` and `metrics:read`, and exit with 2 when no environment of the project has the slug.
 
 ## Archive a config
 

@@ -256,6 +256,20 @@ describe("program", () => {
     expect(help).toContain("Commands and output may change before 1.0.");
   });
 
+  it("lists the list and get verbs with the before-1.0 notice in the help of tracked-events", async () => {
+    const sandbox = await createSandbox();
+    const invocation = sandbox.invocation({ commandLineArguments: ["tracked-events", "--help"] });
+
+    const exitCode = await run(invocation);
+
+    const help = invocation.stdout.text();
+    expect(exitCode).toEqual(0);
+    expect(help.split("\n").map((line) => line.trim().split(" ")[0])).toEqual(
+      expect.arrayContaining(["list", "get"]),
+    );
+    expect(help).toContain("Commands and output may change before 1.0.");
+  });
+
   it("lists evaluate's options without defaults for options that have none, and the before-1.0 notice, in its help", async () => {
     const sandbox = await createSandbox();
     const invocation = sandbox.invocation({ commandLineArguments: ["evaluate", "--help"] });

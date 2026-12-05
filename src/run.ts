@@ -34,6 +34,7 @@ import {
   updateSegment,
 } from "./commands/segments.js";
 import { setTargetingRules, showTargetingRulesReference } from "./commands/targeting-rules.js";
+import { getTrackedEventCounts, listTrackedEvents } from "./commands/tracked-events.js";
 import { validate } from "./commands/validate.js";
 import {
   CONFIG_LIFETIMES,
@@ -44,6 +45,14 @@ import {
   typeConstraintHelpGroup,
 } from "./configs/new-config.js";
 import { METRIC_DIRECTIONS, ONE_EVENT_METRIC_KINDS } from "./metrics/metric-words.js";
+import {
+  DEFAULT_SDK_KEY_KIND_SELECTION,
+  SDK_KEY_KIND_SELECTIONS,
+} from "./tracked-events/sdk-key-kind-selection.js";
+import {
+  DEFAULT_TRACKED_EVENT_WINDOW_NAME,
+  TRACKED_EVENT_WINDOW_NAMES,
+} from "./tracked-events/tracked-event-window.js";
 
 const DEFAULT_BASE_URL = "https://api.configdirector.com";
 
@@ -93,6 +102,22 @@ const repeatableChoiceOption = (flags: string, description: string, choices: rea
       }
       return repeatedOption(value, values);
     });
+
+const trackedEventWindowOption = (): Option =>
+  new Option(
+    "--window <window>",
+    "how far back to count: 8h, 24h or 48h, counted by the hour, or 7d or 30d, counted by the day",
+  )
+    .choices(TRACKED_EVENT_WINDOW_NAMES)
+    .default(DEFAULT_TRACKED_EVENT_WINDOW_NAME);
+
+const sdkKeyKindOption = (): Option =>
+  new Option(
+    "--sdk-key-kind <kind>",
+    "count the events reported through client SDK keys, through server SDK keys, or both",
+  )
+    .choices(SDK_KEY_KIND_SELECTIONS)
+    .default(DEFAULT_SDK_KEY_KIND_SELECTION);
 
 type CommandImplementation<Arguments extends CommandArguments, CommandOptions extends OptionValues> = (
   context: CommandContext,
@@ -687,6 +712,35 @@ export const run = async (invocation: Invocation): Promise<ExitCode> => {
         SEVERAL_METRICS_HELP,
     )
     .action(commandAction(deleteMetric));
+
+  const trackedEventsCommand = program
+    .command("tracked-events")
+    .description("list the event names an environment received through track, and count one of them");
+
+  trackedEventsCommand
+    .command("list")
+    .description(
+      "list the event names an environment received, most received first, with their counts and how many metrics read each",
+    )
+    .requiredOption("--environment <slug>", "slug of the environment whose tracked events to list (required)")
+    .addOption(trackedEventWindowOption())
+    .addOption(sdkKeyKindOption())
+    .option("--no-headers", NO_HEADERS_DESCRIPTION)
+    .action(commandAction(listTrackedEvents));
+
+  trackedEventsCommand
+    .command("get")
+    .argument("<event name>", "the event name, exactly as the application passes it to track")
+    .description(
+      "count one event name's events per hour or per day, and its last 24 hours by application and by SDK",
+    )
+    .requiredOption(
+      "--environment <slug>",
+      "slug of the environment whose tracked events to count (required)",
+    )
+    .addOption(trackedEventWindowOption())
+    .addOption(sdkKeyKindOption())
+    .action(commandAction(getTrackedEventCounts));
 
   const targetingRulesCommand = program
     .command("targeting-rules")
