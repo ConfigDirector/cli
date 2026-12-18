@@ -472,7 +472,7 @@ A metric is what an experiment measures, from the events the application sends w
 - `metrics create --value-field <pointer>` sums the number at that field of the event's details for value per context, in place of the event's value, and needs `--kind value-per-context`.
 - A metric keeps its definition for its whole life: its event name, filter and value field, or its ratio, funnel or retention. For another, create another metric. A run counts a metric with a filter or a value field, and every ratio, funnel and retention metric, from the moment it is attached to the experiment.
 - `metrics update <event name>` changes what its options name: `--kind`, repeated, replaces the kinds, and `--direction` and `--description` replace theirs; `--description ""` removes the description. A metric keeps its definition, and a ratio, a funnel or a retention metric also keeps its one kind, so `--kind` exits with 2 for one. Removing a kind an experiment's primary metric decides on is refused, and the command exits with 2 listing those experiments.
-- `metrics delete <event name>` deletes the metric and detaches it from the experiments that use it, and prints `Deleted metric checkout_completed from web-app.`; `--json` prints `{ "deletedMetricId": "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f", "deletedEventName": "checkout_completed" }`, with `null` as the event name of a ratio, a funnel or a retention metric. While an experiment that uses the metric has a run in progress, it is not deleted: the command exits with 2 and lists each experiment with the environments of its runs.
+- `metrics delete <event name>` deletes the metric and its trend in every environment, for good, and detaches it from the experiments that use it, and prints `Deleted metric checkout_completed from web-app.`; `--json` prints `{ "deletedMetricId": "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f", "deletedEventName": "checkout_completed" }`, with `null` as the event name of a ratio, a funnel or a retention metric. While an experiment that uses the metric has a run in progress, it is not deleted: the command exits with 2 and lists each experiment with the environments of its runs.
 
 `metrics update` and `metrics delete` take the event name of a metric of one event name while only one metric has it, and `--id <metric id>` for a ratio, a funnel or a retention metric. When no metric of one event name has the event name, the error says a ratio, funnel or retention metric is named by its ID. When several metrics have it, they change nothing: they list the metrics with their IDs and exit with 2, and `--id <metric id>` names one of them:
 
@@ -549,6 +549,38 @@ A name with no events in the window prints `No events` in place of its counts, a
 - `--sdk-key-kind` counts only the events reported through `client` or `server` SDK keys. Without it, or with `both`, it counts them all.
 
 With `--json`, both print the Admin API's response as received, which gives the IDs of the metrics that read each name. Both need `projects:read`, `environments:read` and `metrics:read`, and exit with 2 when no environment of the project has the slug.
+
+## See a metric's trend
+
+```bash
+configdirector metrics trend checkout_completed --environment production --days 7
+configdirector metrics trend --id <metric id> --environment production --funnel-time-limit-days 3
+```
+
+A metric's trend is its numbers for each day in one environment, whether or not an experiment uses it, the numbers the metric's page in the dashboard charts. ConfigDirector keeps them for 13 months. A day runs from midnight to midnight UTC, and an event counts on the day ConfigDirector received it. `metrics trend` prints one line per day, oldest first:
+
+```txt
+checkout_completed in production, the last 7 days, in UTC days
+Counted up to 2026-12-17 09:30 UTC.
+
+DAY          CONTEXTS SEEN   CONVERSION   COUNT PER CONTEXT   VALUE PER CONTEXT   EVENTS       VALUE   CONTEXTS THAT REPORTED
+2026-12-11           1,840        21.8%                0.33                9.75      611    18,330.5                      402
+2026-12-12           1,512          21%                0.31                9.11      470      14,012                      318
+2026-12-13           1,477        20.4%                0.30                8.86      452   13,210.25                      301
+2026-12-14           1,925        22.9%                0.34               10.32      668      20,115                      441
+2026-12-15           2,010        22.5%                0.34               10.29      701   21,007.75                      452
+2026-12-16           1,988        21.9%                0.34               10.13      677      20,311                      436
+2026-12-17             802        21.3%                0.31                9.39      255     7,647.5                      171
+```
+
+The contexts seen are the contexts an SDK evaluated a config for or reported a tracked event for in the environment that day, and the kinds the metric reports are taken over them. A metric of one event name shows only the kinds it reports, then its events, their value and the contexts that reported it. A ratio shows the ratio, then its numerator and its denominator. A funnel shows the share of the contexts that started it and reached the last step within the time limit, then those that started and those that finished, and says from which day contexts can still finish. A retention metric shows the share of the contexts first seen that day that came back on its days of retention, once those days have passed, then the contexts first seen and those that came back. A day without numbers to divide shows `-`. Today's numbers trail by up to about an hour, and the line after the first says when the trend is counted up to. A day that reached a daily cap of tracked events is named after the days. A new metric's trend is counted back over the 30 days before it was created, usually within an hour, and until then the command says so.
+
+- `--environment <slug>` is required: the slug of the environment whose trend to show.
+- Name the metric by its event name, or by its ID with `--id`, as for `metrics get`.
+- `--days` shows the last 1 to 397 days up to today. Without it, the last 30 days.
+- `--funnel-time-limit-days` gives a funnel's contexts from 1 to 30 days of 24 hours from the first step to reach the last. Without it, 7 days. ConfigDirector refuses it for any other metric.
+
+With `--json`, it prints the Admin API's response as received. It needs `projects:read`, `environments:read` and `metrics:read`, and exits with 2 when no environment of the project has the slug.
 
 ## Archive a config
 

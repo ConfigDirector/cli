@@ -3,7 +3,7 @@ import type { DecidingExperiment, ExperimentWithOpenRuns, Metric } from "../admi
 import { alignedListing, type ListingOptions } from "../aligned-columns.js";
 import { CliError } from "../CliError.js";
 import type { CommandContext, CommandOutput } from "../CommandContext.js";
-import { environmentSlugsById } from "../environment-selection.js";
+import { environmentSlugsById, findEnvironmentBySlug } from "../environment-selection.js";
 import { ExitCode } from "../ExitCode.js";
 import { metricChangesOf, type UpdateMetricOptions } from "../metrics/metric-changes.js";
 import { kindReportedAloneBy } from "../metrics/metric-definition.js";
@@ -15,10 +15,12 @@ import {
   type MetricSelectionOptions,
 } from "../metrics/metric-selection.js";
 import { metricText, openRunEnvironmentNames } from "../metrics/metric-text.js";
+import { metricTrendLines } from "../metrics/metric-trend-text.js";
 import { directionWords, kindWords } from "../metrics/metric-words.js";
 import { newMetricOf, type CreateMetricOptions } from "../metrics/new-metric.js";
 import { plural } from "../plural.js";
 import { connectToLinkedProject } from "../project-selection.js";
+import { utcDay } from "../utc-day.js";
 
 const usageDescription = (metric: Metric): string =>
   `used by ${metric.usages.length} ${plural(metric.usages.length, "experiment", "experiments")}`;
@@ -193,4 +195,79 @@ export const deleteMetric = async (
         await environmentSlugsById(client, project),
       );
   }
+};
+
+type MetricTrendOptions = MetricSelectionOptions & {
+  environment: string;
+  days?: string;
+  funnelTimeLimitDays?: string;
+};
+
+export const DAYS_OF_A_TREND_READ_WHEN_NONE_ASKED = 30;
+
+export const MOST_DAYS_OF_A_TREND_READ = 397;
+
+export const SHORTEST_FUNNEL_TIME_LIMIT_DAYS = 1;
+
+export const LONGEST_FUNNEL_TIME_LIMIT_DAYS = 30;
+
+const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
+
+type WholeNumberOption = { flag: string; least: number; most: number };
+
+const wholeNumberGivenTo = (option: WholeNumberOption, text: string): number => {
+  const wholeNumber = /^\d+$/.test(text) ? Number(text) : undefined;
+  if (wholeNumber === undefined || wholeNumber < option.least || wholeNumber > option.most) {
+    throw new CliError(
+      `${option.flag} takes a whole number from ${option.least} to ${option.most}, not ${text}.`,
+    );
+  }
+  return wholeNumber;
+};
+
+const DAYS_OPTION: WholeNumberOption = { flag: "--days", least: 1, most: MOST_DAYS_OF_A_TREND_READ };
+
+const FUNNEL_TIME_LIMIT_DAYS_OPTION: WholeNumberOption = {
+  flag: "--funnel-time-limit-days",
+  least: SHORTEST_FUNNEL_TIME_LIMIT_DAYS,
+  most: LONGEST_FUNNEL_TIME_LIMIT_DAYS,
+};
+
+const lastUtcDaysUpToToday = (dayCount: number): { firstDay: string; lastDay: string } => {
+  const today = utcDay(new Date().toISOString());
+  return {
+    firstDay: utcDay(new Date(Date.parse(today) - (dayCount - 1) * DAY_IN_MILLISECONDS).toISOString()),
+    lastDay: today,
+  };
+};
+
+export const getMetricTrend = async (
+  context: CommandContext,
+  [eventName]: readonly [string | undefined],
+  options: MetricTrendOptions,
+): Promise<CommandOutput> => {
+  const selection = metricSelectionOf(eventName, options);
+  const dayCount =
+    options.days === undefined
+      ? DAYS_OF_A_TREND_READ_WHEN_NONE_ASKED
+      : wholeNumberGivenTo(DAYS_OPTION, options.days);
+  const funnelTimeLimitDays =
+    options.funnelTimeLimitDays === undefined
+      ? undefined
+      : wholeNumberGivenTo(FUNNEL_TIME_LIMIT_DAYS_OPTION, options.funnelTimeLimitDays);
+  const { client, project } = await connectToLinkedProject(context);
+  const { parsedBody: metric } = await findSelectedMetric(client, project, selection);
+  const environment = await findEnvironmentBySlug(client, project, options.environment);
+  const { parsedBody: trend, responseBody } = await client.getMetricTrend(
+    project.id,
+    environment.id,
+    metric.id,
+    { ...lastUtcDaysUpToToday(dayCount), funnelTimeLimitDays },
+  );
+
+  return {
+    json: responseBody,
+    text: [...metricTrendLines(trend, { metric, environment, dayCount }), ""].join("\n"),
+    exitCode: ExitCode.success,
+  };
 };

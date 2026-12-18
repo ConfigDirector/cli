@@ -104,12 +104,10 @@ const reachedDailyCapLine = (reachedDailyCap: ReachedDailyCap): string =>
 const EVENTS_DROPPED_AFTER_A_CAP =
   "Events reported after a cap is reached are dropped until that day ends in UTC, and are not counted here.";
 
-const reachedDailyCapLines = (totals: TrackedEventTotals): string[] => {
-  const reachedDailyCaps = totals.cappedDays.flatMap((cappedDay) => cappedDay.capsReached);
-  return reachedDailyCaps.length === 0
+export const reachedDailyCapLines = (reachedDailyCaps: ReachedDailyCap[]): string[] =>
+  reachedDailyCaps.length === 0
     ? []
     : [...reachedDailyCaps.map(reachedDailyCapLine), EVENTS_DROPPED_AFTER_A_CAP];
-};
 
 export const trackedEventTotalsLines = (
   totals: TrackedEventTotals,
@@ -118,7 +116,10 @@ export const trackedEventTotalsLines = (
 ): string[] =>
   sectionsSeparatedByBlankLines([
     nameListingLines(totals, counted, options),
-    [...otherNamesLines(totals.otherNamesEventCount), ...reachedDailyCapLines(totals)],
+    [
+      ...otherNamesLines(totals.otherNamesEventCount),
+      ...reachedDailyCapLines(totals.cappedDays.flatMap((cappedDay) => cappedDay.capsReached)),
+    ],
   ]);
 
 const COUNTS_HEADLINE: {

@@ -4,6 +4,15 @@ All notable changes to `@configdirector/cli` are documented here. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- `configdirector metrics trend [event name] --environment <slug>` shows a metric's trend: one line for each UTC day with its numbers, oldest first, under a header row. A metric of one event name shows the contexts seen, the kinds it reports (conversion, count per context, value per context), then its events, their value and the contexts that reported it; a ratio shows the ratio and its numerator and denominator; a funnel its share and the contexts that started and finished it; a retention metric its share and the contexts first seen and those that came back. The first line names the metric, the environment and the days, and the second says when the trend is counted up to. After the days it says from which day a funnel's contexts can still finish, from which day a retention metric's share is not ready yet, and when a daily cap of tracked events was reached. A metric whose trend is still being counted back, or with no events in the days read, says so. Name the metric by its event name, or by its id with `--id`, as for `metrics get`.
+- It shows the last 30 UTC days up to today unless `--days` gives from 1 to 397. `--funnel-time-limit-days` gives a funnel from 1 to 30 days for a context to reach the last step, 7 when it is left out; ConfigDirector refuses it for any other metric. `--json` prints the Admin API's response as received. It needs `projects:read`, `environments:read` and `metrics:read`.
+
+### Changed
+
+- `metrics create --help` says that a run counts a metric with a filter or a value field, and every ratio, funnel and retention metric, from the moment it is attached, while its trend counts it from its creation. `metrics delete --help` says that the metric's trend is deleted with it, for good.
+
 ## [0.28.0] - 2026-12-05
 
 ### Added

@@ -37,6 +37,7 @@ import {
   type Metric,
   type UpdateMetricRequest,
 } from "./metrics.js";
+import { MetricTrendSchema, type MetricTrend, type MetricTrendQuery } from "./metric-trends.js";
 import { CreatedConfigSchema, type CreateConfigRequest, type CreatedConfig } from "./config-creation.js";
 import { retryDecisionAfter } from "./connection-failure-retry.js";
 import { waitDecisionAfter } from "./request-rate-limit-wait.js";
@@ -180,6 +181,14 @@ const trackedEventsQueryParametersOf = (query: TrackedEventsQuery): Record<strin
   timezone: query.timezone,
   sdkKeyKind: query.sdkKeyKind,
 });
+
+const metricTrendQueryParametersOf = (query: MetricTrendQuery): URLSearchParams => {
+  const parameters = new URLSearchParams({ firstDay: query.firstDay, lastDay: query.lastDay });
+  if (query.funnelTimeLimitDays !== undefined) {
+    parameters.append("funnelTimeLimitDays", String(query.funnelTimeLimitDays));
+  }
+  return parameters;
+};
 
 type ReplaceTargetingRulesRequest = { [field: string]: unknown; environmentId: string };
 
@@ -505,6 +514,18 @@ export class AdminApiClient {
     return this.get(
       `/v1/projects/${encodeURIComponent(projectId)}/environments/${encodeURIComponent(environmentId)}/tracked-events/counts?${new URLSearchParams({ name: eventName, ...trackedEventsQueryParametersOf(query) })}`,
       TrackedEventCountsSchema,
+    );
+  }
+
+  public getMetricTrend(
+    projectId: string,
+    environmentId: string,
+    metricId: string,
+    query: MetricTrendQuery,
+  ): Promise<ParsedResponse<MetricTrend>> {
+    return this.get(
+      `/v1/projects/${encodeURIComponent(projectId)}/environments/${encodeURIComponent(environmentId)}/metrics/${encodeURIComponent(metricId)}/trend?${metricTrendQueryParametersOf(query)}`,
+      MetricTrendSchema,
     );
   }
 

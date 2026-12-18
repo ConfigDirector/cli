@@ -22,7 +22,18 @@ import { evaluate } from "./commands/evaluate.js";
 import { init } from "./commands/init.js";
 import { login } from "./commands/login.js";
 import { logout } from "./commands/logout.js";
-import { createMetric, deleteMetric, getMetric, listMetrics, updateMetric } from "./commands/metrics.js";
+import {
+  createMetric,
+  DAYS_OF_A_TREND_READ_WHEN_NONE_ASKED,
+  deleteMetric,
+  getMetric,
+  getMetricTrend,
+  listMetrics,
+  LONGEST_FUNNEL_TIME_LIMIT_DAYS,
+  MOST_DAYS_OF_A_TREND_READ,
+  SHORTEST_FUNNEL_TIME_LIMIT_DAYS,
+  updateMetric,
+} from "./commands/metrics.js";
 import { listProjects } from "./commands/projects.js";
 import { listScannedRepositories, removeScannedRepository } from "./commands/repositories.js";
 import { DEFAULT_CONTEXT_LINES, MAXIMUM_CONTEXT_LINES, scan } from "./commands/scan.js";
@@ -578,7 +589,9 @@ export const run = async (invocation: Invocation): Promise<ExitCode> => {
 
   const metricsCommand = program
     .command("metrics")
-    .description("list, show, create, update and delete the metrics a project's experiments measure");
+    .description(
+      "list, show, create, update and delete the metrics a project's experiments measure, and show a metric's trend",
+    );
 
   metricsCommand
     .command("list")
@@ -593,6 +606,25 @@ export const run = async (invocation: Invocation): Promise<ExitCode> => {
     .description("show a metric's kinds and direction, and the experiments that use it")
     .addHelpText("after", `\n${SEVERAL_METRICS_HELP}`)
     .action(commandAction(getMetric));
+
+  metricsCommand
+    .command("trend")
+    .argument("[event name]", METRIC_EVENT_NAME_DESCRIPTION)
+    .option("--id <metric id>", METRIC_ID_DESCRIPTION)
+    .description("show a metric's numbers for each UTC day in one environment")
+    .requiredOption("--environment <slug>", "slug of the environment whose trend to show (required)")
+    .option(
+      "--days <number>",
+      "how many UTC days to show, up to today, " +
+        `from 1 to ${MOST_DAYS_OF_A_TREND_READ} (default: ${DAYS_OF_A_TREND_READ_WHEN_NONE_ASKED})`,
+    )
+    .option(
+      "--funnel-time-limit-days <number>",
+      "for a funnel: how many days a context has from the first step to reach the last, " +
+        `from ${SHORTEST_FUNNEL_TIME_LIMIT_DAYS} to ${LONGEST_FUNNEL_TIME_LIMIT_DAYS} (default: 7)`,
+    )
+    .addHelpText("after", `\n${SEVERAL_METRICS_HELP}`)
+    .action(commandAction(getMetricTrend));
 
   metricsCommand
     .command("create")
@@ -664,8 +696,9 @@ export const run = async (invocation: Invocation): Promise<ExitCode> => {
         '{"eventName": "app_opened", "firstDay": 7, "lastDay": 13}. The days go from 1 to 90, and it can take ' +
         "a filter.\n" +
         "\nA metric keeps its definition for its whole life: its event name, filter and value field, or its " +
-        "ratio, funnel or retention. For another, create another metric. A metric with a filter or a value field, " +
-        "and every ratio, funnel and retention metric, is counted from the moment it is attached to an experiment.",
+        "ratio, funnel or retention. For another, create another metric. A run counts a metric with a filter or a value " +
+        "field, and every ratio, funnel and retention metric, from the moment it is attached to the experiment, while " +
+        "the metric's trend, which metrics trend shows, counts it from its creation.",
     )
     .action(commandAction(createMetric));
 
@@ -706,9 +739,10 @@ export const run = async (invocation: Invocation): Promise<ExitCode> => {
       "after",
       "\nThe metric is deleted with no confirmation. While an experiment that uses it has a run in progress, " +
         "the deletion is refused and the experiments are listed with the environments of their runs. " +
-        "Events with its name keep being counted, so a metric created again for the name without a filter or a " +
-        "value field and attached again shows their history, while one with a filter or a value field is counted " +
-        "from the moment it is attached.\n\n" +
+        "Its trend is deleted with it, for good: a metric created again is counted back only up to 30 days before it " +
+        "was created. Events with its name keep being counted, so a metric created again for the name without a " +
+        "filter or a value field and attached again shows a run's results from the run's start, while a run counts " +
+        "one with a filter or a value field from the moment it is attached.\n\n" +
         SEVERAL_METRICS_HELP,
     )
     .action(commandAction(deleteMetric));
