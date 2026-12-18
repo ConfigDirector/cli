@@ -4,6 +4,8 @@ All notable changes to `@configdirector/cli` are documented here. The format fol
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-18
+
 ### Added
 
 - `configdirector metrics trend [event name] --environment <slug>` shows a metric's trend: one line for each UTC day with its numbers, oldest first, under a header row. A metric of one event name shows the contexts seen, the kinds it reports (conversion, count per context, value per context), then its events, their value and the contexts that reported it; a ratio shows the ratio and its numerator and denominator; a funnel its share and the contexts that started and finished it; a retention metric its share and the contexts first seen and those that came back. The first line names the metric, the environment and the days, and the second says when the trend is counted up to. After the days it says from which day a funnel's contexts can still finish, from which day a retention metric's share is not ready yet, and when a daily cap of tracked events was reached. A metric whose trend is still being counted back, or with no events in the days read, says so. Name the metric by its event name, or by its id with `--id`, as for `metrics get`.
