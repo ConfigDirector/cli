@@ -92,6 +92,13 @@ const rolloutRule = {
   ],
 };
 
+const newCheckoutPrerequisite = {
+  configId: "5d0e6c1a-9b7e-4f2a-8c3d-1e2f3a4b5c6d",
+  configKey: "new-checkout",
+  operator: "is one of",
+  targetValues: ["true"],
+};
+
 const targetEntryOfConfigsGet = {
   id: "d1b2c3d4-0000-4000-8000-000000000001",
   environment: {
@@ -175,6 +182,49 @@ describe("targeting-rules set", () => {
     expect(
       new Set([namedUsers?.id, namedUsers?.conditions?.[0]?.id, rollout?.percentages?.[1]?.id]).size,
     ).toEqual(3);
+  });
+
+  it("sends the prerequisites and the not-met value of a target entry of configs get --json as written, and says it wrote them", async () => {
+    const adminApi = await startBrowseAdminApi({ [targetsPath("express-pay")]: { status: 204 } });
+    const targetEntryWithPrerequisites = {
+      ...targetEntryOfConfigsGet,
+      prerequisites: [newCheckoutPrerequisite],
+      prerequisitesNotMetValue: "false",
+      prerequisitesNotMetValueId: "value-false",
+    };
+
+    const { exitCode, stdout, stderr } = await setTargetingRulesFromFile(
+      adminApi.baseUrl,
+      targetEntryWithPrerequisites,
+      ["express-pay", "--environment", "production"],
+    );
+
+    expect(exitCode).toEqual(0);
+    expect(stderr).toEqual("");
+    expect(stdout.split("\n")).toEqual([
+      "Replaced the targeting rules of express-pay in production with 1 prerequisite, the not-met value false, " +
+        "2 rules and the default targeting rule value false.",
+      "",
+    ]);
+    expect(putRequestBodies(adminApi)).toEqual([
+      { ...targetEntryWithPrerequisites, environmentId: productionEnvironment.id },
+    ]);
+  });
+
+  it("does not mention prerequisites when the file holds an empty list of them", async () => {
+    const adminApi = await startBrowseAdminApi({ [targetsPath("express-pay")]: { status: 204 } });
+
+    const { exitCode, stdout } = await setTargetingRulesFromFile(
+      adminApi.baseUrl,
+      { ...targetEntryOfConfigsGet, prerequisites: [] },
+      ["express-pay", "--environment", "production"],
+    );
+
+    expect(exitCode).toEqual(0);
+    expect(stdout.split("\n")).toEqual([
+      "Replaced the targeting rules of express-pay in production with 2 rules and the default targeting rule value false.",
+      "",
+    ]);
   });
 
   it("reads the rules from stdin for --rules -", async () => {
@@ -329,6 +379,49 @@ describe("targeting-rules set failures", () => {
       "Error: The Admin API rejected the request:\n" +
         "  rules.0.id: The rule id must be a valid UUID\n" +
         "  rules.1.percentages: Percentages cannot add up to more than 100\n",
+    );
+  });
+
+  it("exits 2 with the API's refusal of a prerequisite, naming the prerequisite config", async () => {
+    const message =
+      "The config new-checkout already depends on this config in this environment, " +
+      "through the chain new-checkout, express-pay, so this prerequisite would create a dependency loop";
+    const adminApi = await startBrowseAdminApi({
+      [targetsPath("express-pay")]: {
+        status: 400,
+        body: {
+          errors: [
+            {
+              name: "prerequisites.0.configId",
+              message,
+              refusedPrerequisite: {
+                prerequisiteIndex: 0,
+                prerequisiteConfigKey: "new-checkout",
+                refusal: {
+                  reason: "creates-dependency-loop",
+                  chainConfigKeys: ["new-checkout", "express-pay"],
+                },
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    const { exitCode, stdout, stderr } = await setTargetingRulesFromFile(
+      adminApi.baseUrl,
+      {
+        ...targetEntryOfConfigsGet,
+        prerequisites: [newCheckoutPrerequisite],
+        prerequisitesNotMetValue: "false",
+      },
+      ["express-pay", "--environment", "production"],
+    );
+
+    expect(exitCode).toEqual(2);
+    expect(stdout).toEqual("");
+    expect(stderr).toEqual(
+      `Error: The Admin API rejected the request:\n  prerequisites.0.configId: ${message}\n`,
     );
   });
 
@@ -574,6 +667,34 @@ describe("targeting-rules reference", () => {
       "",
     ]);
     expect(requestLinesOf(adminApi)).toEqual(["GET /v1/targeting-rules-reference"]);
+  });
+
+  it("lists the prerequisite operators and the types a prerequisite config can have when the API gives them", async () => {
+    const adminApi = await startReferenceAdminApi({
+      ...targetingRulesReference,
+      prerequisiteOperators: ["is one of", "is NOT one of"],
+      prerequisiteConfigTypes: ["boolean", "enum", "string", "integer"],
+      prerequisiteLimits: { prerequisitesPerEnvironment: 10, configsInChain: 5 },
+    });
+
+    const { exitCode, stdout, stderr } = await showTargetingRulesReference(adminApi.baseUrl, []);
+
+    expect(exitCode).toEqual(0);
+    expect(stderr).toEqual("");
+    expect(stdout.split("\n").slice(-12)).toEqual([
+      "    equals",
+      "",
+      "Prerequisite operators:",
+      "  is one of",
+      "  is NOT one of",
+      "",
+      "Types a prerequisite config can have:",
+      "  boolean",
+      "  enum",
+      "  string",
+      "  integer",
+      "",
+    ]);
   });
 
   it("prints the whole document as received, JSON Schema included, and nothing else with --json", async () => {

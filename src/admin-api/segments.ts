@@ -1,4 +1,5 @@
 import * as v from "valibot";
+import { ConfigUsageSchema } from "./config-usages.js";
 import { ConditionGroupSchema } from "./targeting-rules.js";
 
 export const SegmentSchema = v.object({
@@ -20,14 +21,7 @@ export const SegmentDefinitionSchema = v.object({
 
 export type SegmentDefinition = v.InferOutput<typeof SegmentDefinitionSchema>;
 
-const SegmentUsageSchema = v.object({
-  configKey: v.string(),
-  environmentIds: v.array(v.string()),
-});
-
-export type SegmentUsage = v.InferOutput<typeof SegmentUsageSchema>;
-
 export const SegmentInUseBodySchema = v.object({
   code: v.literal("SEGMENT_IN_USE"),
-  usages: v.array(SegmentUsageSchema),
+  usages: v.array(ConfigUsageSchema),
 });

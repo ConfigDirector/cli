@@ -45,6 +45,8 @@ import {
   ConfigWithTargetingRulesSchema,
   type ConfigWithTargetingRules,
 } from "./config-with-targeting-rules.js";
+import type { ConfigUsage } from "./config-usages.js";
+import { ConfigInUseBodySchema } from "./prerequisites.js";
 import {
   ListedScannedRepositorySchema,
   ScannedRepositorySchema,
@@ -58,7 +60,6 @@ import {
   SegmentSchema,
   type Segment,
   type SegmentDefinition,
-  type SegmentUsage,
 } from "./segments.js";
 import { TargetingRulesReferenceSchema, type TargetingRulesReference } from "./targeting-rules-reference.js";
 import {
@@ -198,10 +199,11 @@ type UpdateSegmentRequest = { [field: string]: unknown; id: string };
 
 type TargetingRulesReplacementOutcome = "replaced" | "not-found";
 
-type ConfigArchiveOutcome = "archived" | "not-found";
+type ConfigArchiveOutcome =
+  { outcome: "archived" } | { outcome: "not-found" } | { outcome: "in-use"; usages: ConfigUsage[] };
 
 type SegmentDeletionOutcome =
-  { outcome: "deleted" } | { outcome: "not-found" } | { outcome: "in-use"; usages: SegmentUsage[] };
+  { outcome: "deleted" } | { outcome: "not-found" } | { outcome: "in-use"; usages: ConfigUsage[] };
 
 type ScannedRepositoryRemovalOutcome = "removed" | "not-found";
 
@@ -289,6 +291,24 @@ const segmentDeletionOutcomeOf = (received: ReceivedResponse): SegmentDeletionOu
     throw failureFor(received.url, received.response, received.body);
   }
   return { outcome: "deleted" };
+};
+
+type ConfigInUseResponse = ReceivedResponse & { body: v.InferOutput<typeof ConfigInUseBodySchema> };
+
+const isConfigInUse = (received: ReceivedResponse): received is ConfigInUseResponse =>
+  received.response.status === 409 && v.is(ConfigInUseBodySchema, received.body);
+
+const configArchiveOutcomeOf = (received: ReceivedResponse): ConfigArchiveOutcome => {
+  if (isMissingResource(received)) {
+    return { outcome: "not-found" };
+  }
+  if (isConfigInUse(received)) {
+    return { outcome: "in-use", usages: received.body.usages };
+  }
+  if (!received.response.ok) {
+    throw failureFor(received.url, received.response, received.body);
+  }
+  return { outcome: "archived" };
 };
 
 type MetricKindInUseResponse = ReceivedResponse & { body: v.InferOutput<typeof MetricKindInUseBodySchema> };
@@ -668,12 +688,12 @@ export class AdminApiClient {
   }
 
   public async archiveConfig(projectId: string, configKey: string): Promise<ConfigArchiveOutcome> {
-    const response = await this.requestIfFound(
-      `/v1/projects/${encodeURIComponent(projectId)}/configs/${encodeURIComponent(configKey)}`,
-      v.unknown(),
-      { method: "DELETE" },
+    return configArchiveOutcomeOf(
+      await this.send(
+        `/v1/projects/${encodeURIComponent(projectId)}/configs/${encodeURIComponent(configKey)}`,
+        { method: "DELETE" },
+      ),
     );
-    return response === undefined ? "not-found" : "archived";
   }
 
   private get<TSchema extends v.GenericSchema>(

@@ -5,6 +5,7 @@ import { configuredApiToken } from "../configured-api-token.js";
 import { findEnvironmentBySlug } from "../environment-selection.js";
 import { ExitCode } from "../ExitCode.js";
 import type { JsonObject } from "../file-contents.js";
+import { listedWithAnd } from "../listed-with-and.js";
 import { plural } from "../plural.js";
 import { connectToLinkedProject } from "../project-selection.js";
 import { targetingRulesReferenceText } from "../targeting-rules/reference-text.js";
@@ -12,13 +13,26 @@ import { readTargetingRulesFile, withGeneratedIds } from "../targeting-rules/tar
 
 type SetTargetingRulesOptions = { environment: string; rules: string };
 
+const entryCountOf = (list: unknown): number => (Array.isArray(list) ? list.length : 0);
+
+const prerequisitesAndNotMetValueDescriptions = (targetingRules: JsonObject): string[] => {
+  const prerequisiteCount = entryCountOf(targetingRules.prerequisites);
+  return prerequisiteCount === 0
+    ? []
+    : [
+        `${prerequisiteCount} ${plural(prerequisiteCount, "prerequisite", "prerequisites")}`,
+        `the not-met value ${String(targetingRules.prerequisitesNotMetValue)}`,
+      ];
+};
+
 const replacedRulesLine = (configKey: string, environment: Environment, targetingRules: JsonObject) => {
-  const ruleCount = Array.isArray(targetingRules.rules) ? targetingRules.rules.length : 0;
-  return (
-    `Replaced the targeting rules of ${configKey} in ${environment.slug} with ` +
-    `${ruleCount} ${plural(ruleCount, "rule", "rules")} and the default targeting rule value ` +
-    `${String(targetingRules.defaultValue)}.`
-  );
+  const ruleCount = entryCountOf(targetingRules.rules);
+  const replacements = [
+    ...prerequisitesAndNotMetValueDescriptions(targetingRules),
+    `${ruleCount} ${plural(ruleCount, "rule", "rules")}`,
+    `the default targeting rule value ${String(targetingRules.defaultValue)}`,
+  ];
+  return `Replaced the targeting rules of ${configKey} in ${environment.slug} with ${listedWithAnd(replacements)}.`;
 };
 
 export const setTargetingRules = async (

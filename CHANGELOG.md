@@ -4,6 +4,18 @@ All notable changes to `@configdirector/cli` are documented here. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- `configdirector configs get` shows a config's prerequisites in each environment before its rules, each with the prerequisite config's key and ID, the operator and the target values, as in `Prerequisite: new-checkout (5d0e6c1a-9b7e-4f2a-8c3d-1e2f3a4b5c6d) is one of true`, then the not-met value, which a context that fails a prerequisite is served. `configs ship` and `configs stop` show them with the rules they print.
+- `configs get` lists the configs that have the config as a prerequisite, with their environments, under `Prerequisite of 2 configs:`.
+- `configdirector targeting-rules set` says how many prerequisites it wrote, and the not-met value, when the file holds `prerequisites` and `prerequisitesNotMetValue`. An entry of `targets` in `configs get --json` holds both, so editing its rules and writing it back keeps them. A file without them removes the prerequisites the config has in that environment. Earlier versions also remove a config's prerequisites when they save targeting rules from a file without those fields, and say nothing about it. When ConfigDirector refuses a prerequisite config, for example because it would create a dependency loop, the reason names it.
+- `targeting-rules reference` lists the operators a prerequisite takes and the types a prerequisite config can have.
+- `configdirector configs copy` prints each prerequisite the copy dropped, with the reason, on its environment's line, and says when the environment has no prerequisites left.
+
+### Changed
+
+- `configdirector configs archive` lists the configs that have the config as a prerequisite, with their environments, when ConfigDirector refuses to archive it for that reason. Earlier versions show only the status 409.
+
 ## [0.29.0] - 2026-12-18
 
 ### Added

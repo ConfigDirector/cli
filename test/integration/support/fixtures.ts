@@ -1,6 +1,6 @@
 import { writeRepositoryFile } from "../../support/repository-files.js";
 import { removeWhenTestFinishes } from "./admin-api-under-test.js";
-import { uniqueKey, uniqueRepositoryName, type CliUnderTest } from "./built-cli.js";
+import { jsonOf, uniqueKey, uniqueRepositoryName, type CliUnderTest } from "./built-cli.js";
 
 const requireSuccess = (description: string, result: { exitCode: number | null; stderr: string }): void => {
   if (result.exitCode !== 0) {
@@ -217,6 +217,26 @@ const setTargetingRules = async (
 
 export const setProPlanRule = (cli: CliUnderTest, configKey: string, environmentSlug: string) =>
   setTargetingRules(cli, configKey, environmentSlug, proPlanRulesFile);
+
+type PrerequisiteAndDependentConfig = {
+  prerequisiteConfig: { id: string; key: string };
+  dependentConfigKey: string;
+};
+
+export const createPrerequisiteAndDependentConfig = async (
+  cli: CliUnderTest,
+  environmentSlug: string,
+): Promise<PrerequisiteAndDependentConfig> => {
+  const prerequisiteConfigKey = await createBooleanFlag(cli);
+  const dependentConfigKey = await createBooleanFlag(cli);
+  const { id } = jsonOf(await cli.run(["configs", "get", prerequisiteConfigKey, "--json"])) as { id: string };
+  await setTargetingRules(cli, dependentConfigKey, environmentSlug, {
+    ...proPlanRulesFile,
+    prerequisites: [{ configId: id, operator: "is one of", targetValues: [true] }],
+    prerequisitesNotMetValue: false,
+  });
+  return { prerequisiteConfig: { id, key: prerequisiteConfigKey }, dependentConfigKey };
+};
 
 const everyoneGetsTrueRulesFile = {
   defaultValue: false,

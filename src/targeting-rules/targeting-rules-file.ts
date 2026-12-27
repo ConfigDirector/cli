@@ -7,7 +7,7 @@ export const readTargetingRulesFile = (rulesArgument: string, invocation: Invoca
     "--rules",
     rulesArgument,
     invocation,
-    'It takes {"defaultValue": ..., "rules": [...]}, like an entry of targets in configs get --json.',
+    'It takes {"defaultValue": ..., "rules": [...]}, and "prerequisites" and "prerequisitesNotMetValue" for a config with prerequisites, like an entry of targets in configs get --json.',
   );
 
 const conditionOrPercentageWithId = (conditionOrPercentage: unknown): unknown =>

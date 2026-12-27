@@ -17,6 +17,8 @@ const CopyPlanSchema = v.object({
       sourceSlug: v.string(),
       rulesCopied: v.number(),
       droppedRules: v.array(v.object({ position: v.number(), segmentKey: v.string() })),
+      prerequisitesCopied: v.optional(v.number(), 0),
+      droppedPrerequisites: v.optional(v.array(v.object({ configKey: v.string(), reason: v.string() })), []),
     }),
   ),
   skippedSourceEnvironments: v.array(v.string()),

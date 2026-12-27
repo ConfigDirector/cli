@@ -56,6 +56,44 @@ const sameProjectPlan = {
   tags: { matched: ["checkout"], created: [], skipped: [] },
 };
 
+type DroppedPrerequisite = { configKey: string; reason: string };
+
+const planOfProductionPrerequisites = (
+  prerequisitesCopied: number,
+  droppedPrerequisites: DroppedPrerequisite[],
+) => ({
+  environments: [
+    {
+      slug: "production",
+      live: true,
+      sourceSlug: "production",
+      rulesCopied: 2,
+      droppedRules: [],
+      prerequisitesCopied,
+      droppedPrerequisites,
+    },
+  ],
+  skippedSourceEnvironments: [],
+  tags: { matched: [], created: [], skipped: [] },
+});
+
+const copyToMobileApp = (baseUrl: string, extraArguments: string[] = []) =>
+  copyConfig(baseUrl, ["new-checkout", "--key", "new-checkout", "--to", "mobile-app", ...extraArguments]);
+
+const droppedPrerequisiteText = async (reason: string) => {
+  const adminApi = await startCopyAdminApi({
+    status: 201,
+    body: {
+      plan: planOfProductionPrerequisites(1, [{ configKey: "payments-page", reason }]),
+      config: copiedConfig("new-checkout", mobileApp.id),
+    },
+  });
+
+  const { stdout } = await copyToMobileApp(adminApi.baseUrl);
+
+  return stdout.split("\n")[2]?.split(/ {3}/).at(-1);
+};
+
 const copiedConfig = (key: string, projectId: string) => ({
   id: "config-copy",
   projectId,
@@ -203,6 +241,132 @@ describe("configs copy", () => {
       "  qa                  from test         0 rules copied",
       "",
     ]);
+  });
+
+  it("prints a dropped prerequisite with its reason on its environment's line and says the environment has none left", async () => {
+    const adminApi = await startCopyAdminApi({
+      status: 201,
+      body: {
+        plan: planOfProductionPrerequisites(0, [
+          { configKey: "payments-page", reason: "config-not-in-project" },
+        ]),
+        config: copiedConfig("new-checkout", mobileApp.id),
+      },
+    });
+
+    const { exitCode, stdout, stderr } = await copyToMobileApp(adminApi.baseUrl);
+
+    expect(exitCode).toEqual(0);
+    expect(stderr).toEqual("");
+    expect(stdout.split("\n")).toEqual([
+      "Copied new-checkout in web-app to new-checkout in mobile-app.",
+      "Environments:",
+      "  production (live)   from production   2 rules copied   " +
+        "prerequisite payments-page dropped: mobile-app has no config payments-page; " +
+        "no prerequisites left, so the copy's rules apply to every context",
+      "",
+    ]);
+  });
+
+  it("prints the dropped rules before the dropped prerequisites", async () => {
+    const plan = planOfProductionPrerequisites(1, [{ configKey: "payments-page", reason: "type-differs" }]);
+    const adminApi = await startCopyAdminApi({
+      status: 201,
+      body: {
+        plan: {
+          ...plan,
+          environments: plan.environments.map((environment) => ({
+            ...environment,
+            droppedRules: [{ position: 3, segmentKey: "beta-testers" }],
+          })),
+        },
+        config: copiedConfig("new-checkout", mobileApp.id),
+      },
+    });
+
+    const { exitCode, stdout } = await copyToMobileApp(adminApi.baseUrl);
+
+    expect(exitCode).toEqual(0);
+    expect(stdout.split("\n")[2]).toEqual(
+      "  production (live)   from production   2 rules copied   " +
+        "rule 3 dropped: mobile-app has no segment beta-testers; " +
+        "prerequisite payments-page dropped: payments-page in mobile-app has another type",
+    );
+  });
+
+  it("does not say an environment has no prerequisites left when the copy kept one of them", async () => {
+    const adminApi = await startCopyAdminApi({
+      status: 201,
+      body: {
+        plan: planOfProductionPrerequisites(1, [
+          { configKey: "payments-page", reason: "config-not-in-project" },
+        ]),
+        config: copiedConfig("new-checkout", mobileApp.id),
+      },
+    });
+
+    const { stdout } = await copyToMobileApp(adminApi.baseUrl);
+
+    expect(stdout.split("\n")[2]).toEqual(
+      "  production (live)   from production   2 rules copied   " +
+        "prerequisite payments-page dropped: mobile-app has no config payments-page",
+    );
+  });
+
+  it("says a prerequisite was dropped because the config there has another type", async () => {
+    expect(await droppedPrerequisiteText("type-differs")).toEqual(
+      "prerequisite payments-page dropped: payments-page in mobile-app has another type",
+    );
+  });
+
+  it("says a prerequisite was dropped because the config there cannot serve every value it tests", async () => {
+    expect(await droppedPrerequisiteText("target-value-never-served")).toEqual(
+      "prerequisite payments-page dropped: payments-page in mobile-app cannot serve every value the prerequisite tests",
+    );
+  });
+
+  it("says a prerequisite was dropped because the config there is not available to every kind of SDK the copy is", async () => {
+    expect(await droppedPrerequisiteText("not-available-to-sdk-kind")).toEqual(
+      "prerequisite payments-page dropped: payments-page in mobile-app is not available to every kind of SDK the copy is available to",
+    );
+  });
+
+  it("says a prerequisite was dropped because it would make a chain of too many configs", async () => {
+    expect(await droppedPrerequisiteText("chain-too-long")).toEqual(
+      "prerequisite payments-page dropped: it would make a chain of too many configs in mobile-app",
+    );
+  });
+
+  it("says a prerequisite was dropped because the config is already a prerequisite of the copy", async () => {
+    expect(await droppedPrerequisiteText("already-in-list")).toEqual(
+      "prerequisite payments-page dropped: payments-page in mobile-app is already a prerequisite of the copy",
+    );
+  });
+
+  it("prints the reason as received when a later API drops a prerequisite for a reason the CLI does not know", async () => {
+    expect(await droppedPrerequisiteText("owned-by-another-team")).toEqual(
+      "prerequisite payments-page dropped: owned-by-another-team",
+    );
+  });
+
+  it("prints a dropped prerequisite as what would happen with --dry-run", async () => {
+    const adminApi = await startCopyAdminApi({
+      status: 200,
+      body: {
+        plan: planOfProductionPrerequisites(0, [
+          { configKey: "payments-page", reason: "config-not-in-project" },
+        ]),
+      },
+    });
+
+    const { exitCode, stdout } = await copyToMobileApp(adminApi.baseUrl, ["--dry-run"]);
+
+    expect(exitCode).toEqual(0);
+    expect(stdout.split("\n")[2]).toEqual(
+      "  production (live)   from production   2 rules would be copied   " +
+        "prerequisite payments-page would be dropped: mobile-app has no config payments-page; " +
+        "no prerequisites would be left, so the copy's rules would apply to every context",
+    );
   });
 
   it("prints a skipped source environment the destination project has no environment for", async () => {

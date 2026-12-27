@@ -469,14 +469,18 @@ export const run = async (invocation: Invocation): Promise<ExitCode> => {
     .addHelpText(
       "after",
       "\nThe copy gets the config's role, lifetime, type, constraints, variations, SDK availability, description, " +
-        "hypothesis and tags, and every environment's targeting rules and default targeting rule value. It starts as a new " +
+        "hypothesis and tags, and every environment's targeting rules, prerequisites, " +
+        "not-met value and default targeting rule value. It starts as a new " +
         "config, with no old keys, evaluations or code references, and shares nothing with the config it came from. " +
         "An archived config cannot be copied; restore it first. " +
-        "In another project, environments are matched by slug, tags by name and segments by key: a source " +
+        "In another project, environments are matched by slug, tags by name, and segments and " +
+        "prerequisite configs by key: a source " +
         "environment with no environment of its slug there is skipped, and an environment there with no source " +
         "environment of its slug needs --environment. A targeting rule that uses a segment the other project " +
-        "doesn't have is dropped. A tag it doesn't have is created when the API token can create tags, and " +
-        "skipped otherwise. The plan names every skipped environment, dropped rule and tag; --dry-run shows it " +
+        "doesn't have is dropped, and so is a prerequisite whose config the other project doesn't have, " +
+        "or has in a form the prerequisite cannot use. An environment that loses every prerequisite loses its " +
+        "not-met value too. A tag it doesn't have is created when the API token can create tags, and " +
+        "skipped otherwise. The plan names every skipped environment, dropped rule, dropped prerequisite and tag; --dry-run shows it " +
         "without creating anything.",
     )
     .action(commandAction(copyConfig));
@@ -525,7 +529,9 @@ export const run = async (invocation: Invocation): Promise<ExitCode> => {
     .addHelpText(
       "after",
       "\nThe config is archived with no confirmation and no check of whether the code still reads its key, " +
-        "so run configdirector scan first. Applications that still read it get their in-code default value.",
+        "so run configdirector scan first. Applications that still read it get their in-code default value. " +
+        "A config that is a prerequisite of another config is not archived, and the configs that have it " +
+        "as a prerequisite are listed.",
     )
     .action(commandAction(archiveConfig));
 
@@ -790,14 +796,16 @@ export const run = async (invocation: Invocation): Promise<ExitCode> => {
     )
     .requiredOption(
       "--rules <file>",
-      "a JSON file holding defaultValue and rules as the Admin API takes them, or - to read it from stdin (required)",
+      "a JSON file holding defaultValue, rules and any prerequisites as the Admin API takes them, or - to read it from stdin (required)",
     )
     .addHelpText(
       "after",
       '\nThe file holds {"defaultValue": ..., "rules": [...]}, like an entry of targets in configs get --json, ' +
         "so you can edit that output and write it back. Every rule of the environment is replaced. " +
+        'A config with prerequisites also needs "prerequisites": [{"configId": ..., "operator": "is one of", "targetValues": [...]}] ' +
+        'and "prerequisitesNotMetValue": ..., as configs get --json prints them: a file without them removes the prerequisites. ' +
         "A rule, condition or percentage without an id gets a new one. " +
-        "configdirector targeting-rules reference lists the condition kinds, attributes and operators.",
+        "configdirector targeting-rules reference lists the condition kinds, attributes and operators, and describes prerequisites.",
     )
     .action(commandAction(setTargetingRules));
 

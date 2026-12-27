@@ -190,7 +190,7 @@ configdirector metrics get --id <metric id>
 
 - `environments list` lists the environments with their slugs and names, marking the live ones.
 - `configs list` lists the configs with their type, role, lifetime and lifecycle state. `--tag <name>`, repeatable, lists the configs that have any of the tags; `--untagged` lists the configs without tags and cannot be combined with `--tag`; `--state` lists the configs in one lifecycle state: `new`, `in-use`, `settled`, `archive-ready` or `stale`. A tag name no tag has exits with 2.
-- `configs get <key>` shows the config's settings, including its type's constraints, then each environment's targeting rules in order, written as `evaluate` writes them, with the default targeting rule value last. An old key works, and the output then starts with a line naming the current key.
+- `configs get <key>` shows the config's settings, including its type's constraints, then each environment's targeting rules in order, written as `evaluate` writes them, with the default targeting rule value last. The prerequisites of an environment come before its rules, each with the prerequisite config's key and ID, then the not-met value. A config that is itself a prerequisite lists the configs that have it as one, with their environments. An old key works, and the output then starts with a line naming the current key.
 - `configs activity <key>` shows when SDKs last evaluated the config, one line per environment, SDK key kind, SDK name and SDK version, with the time in UTC.
 - `segments list` lists the segments with how many configs use each, and `segments get <key>` shows a segment's condition groups and its environment overrides.
 - `metrics list` lists the metrics with their kinds, their direction, how many experiments use each, and their IDs, and `metrics get <event name>` shows a metric's kinds and direction, and each experiment that uses it, with its role and the environments of its runs in progress. Both name a metric of one event name by its event name, then its filter's conditions, then its value field, as in `checkout_completed · /plan is one of [team] · value from /items`, and a ratio, a funnel or a retention metric kind first, as in `Retention: app_opened · days 7 to 13`. An event name finds only a metric of one event name, so `metrics get --id <metric id>` shows a ratio, a funnel or a retention metric. When several metrics have the event name, `metrics get` lists them with their IDs and exits with 2, and `metrics get --id <metric id>` shows one of them.
@@ -213,6 +213,23 @@ production (live)
   2. 30% get true, 70% get false
   3. in segment Beta testers: true
   Default targeting rule: false
+```
+
+`express-pay`, which requires that `new-checkout` serves `true` in production, shows its prerequisite there:
+
+```txt
+production (live)
+  Prerequisite: new-checkout (5d0e6c1a-9b7e-4f2a-8c3d-1e2f3a4b5c6d) is one of true
+  Not-met value: false
+  1. plan is one of team: true
+  Default targeting rule: false
+```
+
+And `configs get new-checkout` then adds this after its settings:
+
+```txt
+  Prerequisite of 1 config:
+    express-pay in production
 ```
 
 On an experiment, each value comes after the name of its variation, as in `40% get control (Start free trial), 60% get treatment-a (Try it free for 14 days)`. `evaluate` names the variation it served the same way, as in `treatment-a (Try it free for 14 days), served by rule 2`, and `configs create` names the variation of the default targeting rule value it starts with.
@@ -272,12 +289,13 @@ Tags:
   growth   created
 ```
 
-- The copy gets the config's role, lifetime, type, constraints, variations, SDK availability, description and tags, and every environment's targeting rules and default targeting rule value. It starts as a new config, with no old keys, evaluations or code references, and shares nothing with the config it came from. An archived config cannot be copied.
-- In another project, environments are matched by slug, tags by name and segments by key. An environment there with no environment of the same slug in the config's project needs `--environment <destination slug>=<source slug>`, repeatable, to name the environment it copies from; `--environment` can also replace a slug match. A source environment with no environment of its slug there is skipped.
+- The copy gets the config's role, lifetime, type, constraints, variations, SDK availability, description and tags, and every environment's targeting rules, prerequisites, not-met value and default targeting rule value. It starts as a new config, with no old keys, evaluations or code references, and shares nothing with the config it came from. An archived config cannot be copied.
+- In another project, environments are matched by slug, tags by name, and segments and prerequisite configs by key. An environment there with no environment of the same slug in the config's project needs `--environment <destination slug>=<source slug>`, repeatable, to name the environment it copies from; `--environment` can also replace a slug match. A source environment with no environment of its slug there is skipped.
 - A targeting rule that uses a segment the other project doesn't have is dropped, and the plan names it by its position and the segment's key. A tag the other project doesn't have is created when the token has `tags:create`, and skipped otherwise.
+- A prerequisite is dropped when the other project has no config with the prerequisite config's key, or when the prerequisite could not be saved there, for example because that config has another type. The plan names the prerequisite config and the reason, and says when an environment has no prerequisites left, since its rules then apply to every context. Copy the prerequisite config first to keep the prerequisite.
 - `--dry-run` prints the plan without creating anything, saying what would be copied, dropped, skipped and created.
 
-The command exits with 0 when it copied the config or printed the plan, dropped rules included, and with 2 when ConfigDirector refuses the copy, for example because the key is in use or an environment has nothing to copy from, listing the reasons it gave. With `--json`, it prints the Admin API's response as received: the plan, and the created config with its targeting rules unless `--dry-run` was given.
+The command exits with 0 when it copied the config or printed the plan, dropped rules and prerequisites included, and with 2 when ConfigDirector refuses the copy, for example because the key is in use or an environment has nothing to copy from, listing the reasons it gave. With `--json`, it prints the Admin API's response as received: the plan, and the created config with its targeting rules unless `--dry-run` was given.
 
 `configs copy` needs `projects:read` and `configs:create`, and `tags:create` to create the tags another project doesn't have. The copy shows in the audit log with the source CLI.
 
@@ -314,11 +332,29 @@ configdirector targeting-rules set new-checkout --environment production --rules
 ```
 
 - The file holds `defaultValue`, the default targeting rule value, and `rules`, exactly as the Admin API takes them. An environment's entry of `targets` in `configs get --json` has that shape, so you can edit it and write it back. Rules left out of the file are removed.
+- `prerequisites` and `prerequisitesNotMetValue` hold the config's prerequisites in the environment and the not-met value, which a context that fails one is served. They are saved together with the rules, and a file without them removes the ones the config has. An entry of `targets` in `configs get --json` includes them, so editing its rules and writing it back keeps them.
 - A rule, condition or percentage without an `id` gets a new one, and the IDs given are kept.
-- The CLI checks only that the file holds a JSON object. ConfigDirector checks the rules, and when it refuses them the command exits with 2 and lists its reasons.
+- The CLI checks only that the file holds a JSON object. ConfigDirector checks the rules and the prerequisites, and when it refuses them the command exits with 2 and lists its reasons.
 - It asks for no confirmation and treats a live environment like any other. It prints what it wrote: `Replaced the targeting rules of new-checkout in production with 1 rule and the default targeting rule value false.` With `--json`, it prints the request it sent, with the IDs it gave.
 
-`targeting-rules reference` prints the format: notes on how rules are evaluated, the condition kinds, the attributes a condition can test, and the operators for context kinds, segments and each target type. With `--json`, it prints the whole document as received, including the JSON Schema of the request `targeting-rules set` sends. Its notes name the MCP server's tools: `update_targeting_rules` is what `targeting-rules set` does, and `get_config` what `configs get` does.
+A prerequisite names the other config by its ID, the `id` of `configs get new-checkout --json`:
+
+```json
+{
+  "defaultValue": true,
+  "rules": [],
+  "prerequisites": [
+    {
+      "configId": "5d0e6c1a-9b7e-4f2a-8c3d-1e2f3a4b5c6d",
+      "operator": "is one of",
+      "targetValues": [true]
+    }
+  ],
+  "prerequisitesNotMetValue": false
+}
+```
+
+`targeting-rules reference` prints the format: notes on how rules are evaluated, the condition kinds, the attributes a condition can test, the operators for context kinds, segments and each target type, and the operators and config types of prerequisites. With `--json`, it prints the whole document as received, including the JSON Schema of the request `targeting-rules set` sends. Its notes name the MCP server's tools: `update_targeting_rules` is what `targeting-rules set` does, and `get_config` what `configs get` does.
 
 `targeting-rules set` needs `projects:read`, `environments:read` and `config-targeting-rules:update`. `targeting-rules reference` needs only a valid token and no project.
 
@@ -594,9 +630,9 @@ configdirector configs archive new-checkout
 Archived new-checkout in web-app. It can be restored from the dashboard for 30 days.
 ```
 
-It asks for no confirmation and does not check whether the code still reads the key, so run `configdirector scan` first. A renamed config can be archived by an old key. When no config in the project has the key, which includes a config already archived, it exits with 2. With `--json`, it prints `{ "archivedConfigKey": "new-checkout" }`, with the key as given.
+It asks for no confirmation and does not check whether the code still reads the key, so run `configdirector scan` first. While another config has it as a prerequisite, in any environment, it is not archived: the command exits with 2 and lists each of those configs with the environments, so you can remove those prerequisites with `targeting-rules set` first. A renamed config can be archived by an old key. When no config in the project has the key, which includes a config already archived, it exits with 2. With `--json`, it prints `{ "archivedConfigKey": "new-checkout" }`, with the key as given.
 
-`configs archive` needs `projects:read` and `configs:archive`. The change shows in the audit log with the source CLI.
+`configs archive` needs `projects:read` and `configs:archive`. Without `environments:read`, it names environments by ID instead of by slug. The change shows in the audit log with the source CLI.
 
 ## Options
 

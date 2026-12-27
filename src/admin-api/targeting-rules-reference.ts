@@ -6,6 +6,8 @@ export const TargetingRulesReferenceSchema = v.object({
   conditionAttributes: v.array(v.string()),
   contextKindOperators: v.array(v.string()),
   segmentOperators: v.array(v.string()),
+  prerequisiteOperators: v.optional(v.array(v.string()), []),
+  prerequisiteConfigTypes: v.optional(v.array(v.string()), []),
   operatorsByTargetType: v.record(v.string(), v.array(v.string())),
 });
 

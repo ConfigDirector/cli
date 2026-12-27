@@ -419,6 +419,10 @@ const betaTestersSegment = {
   updatedAt: "2026-09-01T10:00:00.000Z",
 };
 
+const newCheckoutId = "5d0e6c1a-9b7e-4f2a-8c3d-1e2f3a4b5c6d";
+
+const checkoutLayoutId = "6e1f7d2b-0c8f-4a3b-9d4e-2f3a4b5c6d7e";
+
 const configWithTargetingRules = (overrides: object = {}) => ({
   ...projectConfig("new-checkout"),
   description: "Shows the new checkout flow",
@@ -476,6 +480,169 @@ describe("configs get", () => {
       "GET /v1/projects",
       `GET ${projectPath("/configs/new-checkout")}`,
       `GET ${projectPath("/segments")}`,
+    ]);
+  });
+
+  it("prints an environment's prerequisites with their config key and id, then the not-met value, before the rules", async () => {
+    const adminApi = await startBrowseAdminApi({
+      "/configs/express-pay": {
+        status: 200,
+        body: configWithTargetingRules({
+          key: "express-pay",
+          targets: [
+            targetingRulesIn(testEnvironment, [], "false"),
+            {
+              ...targetingRulesIn(productionEnvironment, [planIsProOrTeam], "false"),
+              prerequisites: [
+                {
+                  configId: newCheckoutId,
+                  configKey: "new-checkout",
+                  operator: "is one of",
+                  targetValues: ["true"],
+                },
+                {
+                  configId: checkoutLayoutId,
+                  configKey: "checkout-layout",
+                  operator: "is NOT one of",
+                  targetValues: ["classic", "compact"],
+                },
+              ],
+              prerequisitesNotMetValue: "false",
+              prerequisitesNotMetValueId: "value-false",
+            },
+          ],
+        }),
+      },
+    });
+
+    const { exitCode, stdout, stderr } = await runConfigsCommand(adminApi.baseUrl, ["get", "express-pay"]);
+
+    expect(exitCode).toEqual(0);
+    expect(stderr).toEqual("");
+    expect(stdout.split("\n").slice(-10)).toEqual([
+      "test",
+      "  Default targeting rule: false",
+      "",
+      "production (live)",
+      `  Prerequisite: new-checkout (${newCheckoutId}) is one of true`,
+      `  Prerequisite: checkout-layout (${checkoutLayoutId}) is NOT one of classic, compact`,
+      "  Not-met value: false",
+      "  1. plan is one of pro, team: true",
+      "  Default targeting rule: false",
+      "",
+    ]);
+  });
+
+  it("names a prerequisite config by its id alone when the API gives no key for it", async () => {
+    const adminApi = await startBrowseAdminApi({
+      "/configs/express-pay": {
+        status: 200,
+        body: configWithTargetingRules({
+          key: "express-pay",
+          targets: [
+            {
+              ...targetingRulesIn(productionEnvironment, [], "false"),
+              prerequisites: [{ configId: newCheckoutId, operator: "is one of", targetValues: ["true"] }],
+              prerequisitesNotMetValue: "false",
+            },
+          ],
+        }),
+      },
+    });
+
+    const { exitCode, stdout } = await runConfigsCommand(adminApi.baseUrl, ["get", "express-pay"]);
+
+    expect(exitCode).toEqual(0);
+    expect(stdout.split("\n")).toContain(`  Prerequisite: ${newCheckoutId} is one of true`);
+  });
+
+  it("names the variation an experiment's not-met value is, before the value", async () => {
+    const experiment = configWithTargetingRules({
+      role: "experiment",
+      type: "string",
+      variations: [
+        { id: "variation-control", name: "control", value: "Start free trial" },
+        { id: "variation-treatment-a", name: "treatment-a", value: "Try it free for 14 days" },
+      ],
+      targets: [
+        {
+          ...targetingRulesIn(productionEnvironment, [], "Try it free for 14 days"),
+          defaultVariationId: "variation-treatment-a",
+          prerequisites: [
+            {
+              configId: checkoutLayoutId,
+              configKey: "checkout-layout",
+              operator: "is one of",
+              targetValues: ["compact"],
+            },
+          ],
+          prerequisitesNotMetValue: "Start free trial",
+          prerequisitesNotMetVariationId: "variation-control",
+        },
+      ],
+    });
+    const adminApi = await startBrowseAdminApi({
+      "/configs/new-checkout": { status: 200, body: experiment },
+    });
+
+    const { exitCode, stdout } = await runConfigsCommand(adminApi.baseUrl, ["get", "new-checkout"]);
+
+    expect(exitCode).toEqual(0);
+    expect(stdout.split("\n")).toContain("  Not-met value: control (Start free trial)");
+  });
+
+  it("lists each config that has the config as a prerequisite, with its environments by slug and no further request", async () => {
+    const adminApi = await startBrowseAdminApi({
+      "/configs/new-checkout": {
+        status: 200,
+        body: configWithTargetingRules({
+          tags: [],
+          targets: [
+            targetingRulesIn(testEnvironment, [], "false"),
+            targetingRulesIn(productionEnvironment, [], "false"),
+          ],
+          usages: [
+            {
+              configId: "config-express-pay",
+              configKey: "express-pay",
+              environmentIds: [productionEnvironment.id],
+            },
+            {
+              configId: "config-gift-wrap",
+              configKey: "gift-wrap",
+              environmentIds: [testEnvironment.id, productionEnvironment.id],
+            },
+          ],
+        }),
+      },
+    });
+
+    const { exitCode, stdout, stderr } = await runConfigsCommand(adminApi.baseUrl, ["get", "new-checkout"]);
+
+    expect(exitCode).toEqual(0);
+    expect(stderr).toEqual("");
+    expect(stdout.split("\n")).toEqual([
+      "new-checkout",
+      "  Description: Shows the new checkout flow",
+      "  Type: boolean",
+      "  Role: flag",
+      "  Lifetime: temporary",
+      "  Availability: client and server SDKs",
+      "  Lifecycle state: in-use",
+      "  Prerequisite of 2 configs:",
+      "    express-pay in production",
+      "    gift-wrap in test, production",
+      "",
+      "test",
+      "  Default targeting rule: false",
+      "",
+      "production (live)",
+      "  Default targeting rule: false",
+      "",
+    ]);
+    expect(requestLinesOf(adminApi)).toEqual([
+      "GET /v1/projects",
+      `GET ${projectPath("/configs/new-checkout")}`,
     ]);
   });
 

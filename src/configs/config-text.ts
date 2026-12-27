@@ -6,8 +6,11 @@ import {
   type TargetingRulesInEnvironment,
   type TimespanRange,
 } from "../admin-api/config-with-targeting-rules.js";
-import { oldKeyLines } from "../old-key-lines.js";
+import type { Prerequisite } from "../admin-api/prerequisites.js";
 import type { Variation } from "../admin-api/variations.js";
+import { describeConfigUsage } from "../config-usage-text.js";
+import { oldKeyLines } from "../old-key-lines.js";
+import { plural } from "../plural.js";
 import { describeRule, describeValue, type SegmentsById } from "../rule-sentences.js";
 
 const boundsDescriptions = (bounds: NumericBounds | null | undefined): string[] => {
@@ -67,8 +70,36 @@ const settingLines = (config: ConfigWithTargetingRules): string[] => [
   ...(config.tags.length === 0 ? [] : [`Tags: ${config.tags.map((tag) => tag.name).join(", ")}`]),
 ];
 
+const usageLines = (config: ConfigWithTargetingRules): string[] => {
+  if (config.usages.length === 0) {
+    return [];
+  }
+  const environmentSlugs = new Map(
+    config.targets.map(({ environment }) => [environment.id, environment.slug]),
+  );
+  return [
+    `Prerequisite of ${config.usages.length} ${plural(config.usages.length, "config", "configs")}:`,
+    ...config.usages.map((usage) => `  ${describeConfigUsage(usage, environmentSlugs)}`),
+  ];
+};
+
 export const environmentLabel = (environment: { slug: string; live: boolean }): string =>
   environment.live ? `${environment.slug} (live)` : environment.slug;
+
+const prerequisiteLine = ({ configId, configKey, operator, targetValues }: Prerequisite): string => {
+  const prerequisiteConfig = configKey === undefined ? configId : `${configKey} (${configId})`;
+  return `Prerequisite: ${prerequisiteConfig} ${operator} ${targetValues.join(", ")}`;
+};
+
+const notMetValueLines = (
+  { prerequisitesNotMetValue, prerequisitesNotMetVariationId }: TargetingRulesInEnvironment,
+  variations: Variation[],
+): string[] =>
+  prerequisitesNotMetValue === undefined
+    ? []
+    : [
+        `Not-met value: ${describeValue(prerequisitesNotMetValue, prerequisitesNotMetVariationId, variations)}`,
+      ];
 
 export const targetingRuleLines = (
   targetingRules: TargetingRulesInEnvironment,
@@ -76,6 +107,8 @@ export const targetingRuleLines = (
   variations: Variation[],
 ): string[] => [
   environmentLabel(targetingRules.environment),
+  ...targetingRules.prerequisites.map((prerequisite) => `  ${prerequisiteLine(prerequisite)}`),
+  ...notMetValueLines(targetingRules, variations).map((line) => `  ${line}`),
   ...targetingRules.rules.map((rule, index) => `  ${index + 1}. ${describeRule(rule, segments, variations)}`),
   `  Default targeting rule: ${describeValue(targetingRules.defaultValue, targetingRules.defaultVariationId, variations)}`,
 ];
@@ -89,6 +122,7 @@ export const configText = (
     ...oldKeyLines(requestedKey, config.key),
     config.key,
     ...settingLines(config).map((line) => `  ${line}`),
+    ...usageLines(config).map((line) => `  ${line}`),
     ...config.targets.flatMap((targetingRules) => [
       "",
       ...targetingRuleLines(targetingRules, segments, config.variations),

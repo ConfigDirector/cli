@@ -5,6 +5,7 @@ import {
   configKeyRemovedWhenTestFinishes,
   createBooleanFlag,
   createExperiment,
+  createPrerequisiteAndDependentConfig,
   setProPlanRule,
 } from "./support/fixtures.js";
 
@@ -159,6 +160,33 @@ describe.skipIf(adminApiUnderTest() === undefined)("configs against the Admin AP
     );
   });
 
+  it("shows a config's prerequisite and not-met value, and the prerequisite config's dependent config", async () => {
+    const cli = await startCliUnderTest();
+    const environment = await firstEnvironmentOf(cli.adminApi, cli.project);
+    const { prerequisiteConfig, dependentConfigKey } = await createPrerequisiteAndDependentConfig(
+      cli,
+      environment.slug,
+    );
+
+    const dependent = await cli.run(["configs", "get", dependentConfigKey]);
+    const prerequisite = await cli.run(["configs", "get", prerequisiteConfig.key]);
+
+    expect(dependent.exitCode).toEqual(0);
+    expect(dependent.stdout).toContain(
+      [
+        `  Prerequisite: ${prerequisiteConfig.key} (${prerequisiteConfig.id}) is one of true`,
+        "  Not-met value: false",
+        "  1. plan is one of pro: true",
+        "  Default targeting rule: false",
+        "",
+      ].join("\n"),
+    );
+    expect(prerequisite.exitCode).toEqual(0);
+    expect(prerequisite.stdout).toContain(
+      `  Prerequisite of 1 config:\n    ${dependentConfigKey} in ${environment.slug}\n`,
+    );
+  });
+
   it("names the variation an experiment's default targeting rule value is", async () => {
     const cli = await startCliUnderTest();
     const key = await createExperiment(cli);
@@ -209,6 +237,27 @@ describe.skipIf(adminApiUnderTest() === undefined)("configs against the Admin AP
     expect(result.exitCode).toEqual(0);
     expect(JSON.parse(result.stdout)).toEqual({ archivedConfigKey: key });
     expect(listedKeys(jsonOf(await cli.run(["configs", "list", "--json"])))).not.toContain(key);
+  });
+
+  it("exits 2 naming the dependent config and its environment, and archives nothing, when the config is a prerequisite", async () => {
+    const cli = await startCliUnderTest();
+    const environment = await firstEnvironmentOf(cli.adminApi, cli.project);
+    const { prerequisiteConfig, dependentConfigKey } = await createPrerequisiteAndDependentConfig(
+      cli,
+      environment.slug,
+    );
+
+    const result = await cli.run(["configs", "archive", prerequisiteConfig.key]);
+
+    expect(result.exitCode).toEqual(2);
+    expect(result.stdout).toEqual("");
+    expect(result.stderr.split("\n").slice(0, 2)).toEqual([
+      `Error: The config ${prerequisiteConfig.key} is a prerequisite of 1 config, so it was not archived:`,
+      `  ${dependentConfigKey} in ${environment.slug}`,
+    ]);
+    expect(listedKeys(jsonOf(await cli.run(["configs", "list", "--json"])))).toContain(
+      prerequisiteConfig.key,
+    );
   });
 
   it("exits 2 saying no config has the key when configs archive names a missing config", async () => {

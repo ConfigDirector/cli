@@ -1,8 +1,10 @@
 import type { AdminApiClient, Project } from "../admin-api/AdminApiClient.js";
-import type { Segment, SegmentDefinition, SegmentUsage } from "../admin-api/segments.js";
+import type { ConfigUsage } from "../admin-api/config-usages.js";
+import type { Segment, SegmentDefinition } from "../admin-api/segments.js";
 import { alignedListing, type ListingOptions } from "../aligned-columns.js";
 import { CliError } from "../CliError.js";
 import type { CommandContext, CommandOutput } from "../CommandContext.js";
+import { describeConfigUsage } from "../config-usage-text.js";
 import { environmentSlugsById } from "../environment-selection.js";
 import { ExitCode } from "../ExitCode.js";
 import { plural } from "../plural.js";
@@ -122,23 +124,16 @@ export const updateSegment = async (
   };
 };
 
-const usageLine = (usage: SegmentUsage, environmentSlugs: ReadonlyMap<string, string>): string => {
-  const environmentNames = usage.environmentIds.map(
-    (environmentId) => environmentSlugs.get(environmentId) ?? environmentId,
-  );
-  return `  ${usage.configKey} in ${environmentNames.join(", ")}`;
-};
-
 const segmentInUseError = (
   segmentKey: string,
-  usages: SegmentUsage[],
+  usages: ConfigUsage[],
   environmentSlugs: ReadonlyMap<string, string>,
 ): CliError =>
   new CliError(
     [
       `The targeting rules of ${usages.length} ${plural(usages.length, "config use", "configs use")} ` +
         `the segment ${segmentKey}, so it was not deleted:`,
-      ...usages.map((usage) => usageLine(usage, environmentSlugs)),
+      ...usages.map((usage) => `  ${describeConfigUsage(usage, environmentSlugs)}`),
       "Remove those segment conditions first, with configdirector targeting-rules set.",
     ].join("\n"),
   );

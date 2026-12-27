@@ -17,7 +17,8 @@ export type ConfigCopying = {
 type PlanWording = {
   headline: (copying: ConfigCopying) => string;
   rulesCopied: string;
-  ruleDropped: string;
+  ruleOrPrerequisiteDropped: string;
+  noPrerequisitesLeft: string;
   skippedSourceEnvironmentsHeading: string;
   tagCreated: string;
   tagSkipped: string;
@@ -29,7 +30,8 @@ const PLAN_WORDING: { [M in CopyMode]: PlanWording } = {
       `Copied ${copying.sourceKey} in ${copying.sourceProject.slug} ` +
       `to ${copying.copyKey} in ${copying.destinationProject.slug}.`,
     rulesCopied: "copied",
-    ruleDropped: "dropped",
+    ruleOrPrerequisiteDropped: "dropped",
+    noPrerequisitesLeft: "no prerequisites left, so the copy's rules apply to every context",
     skippedSourceEnvironmentsHeading: "Skipped source environments:",
     tagCreated: "created",
     tagSkipped: "skipped",
@@ -40,7 +42,8 @@ const PLAN_WORDING: { [M in CopyMode]: PlanWording } = {
       `${copying.sourceKey} in ${copying.sourceProject.slug} ` +
       `to ${copying.copyKey} in ${copying.destinationProject.slug}.`,
     rulesCopied: "would be copied",
-    ruleDropped: "would be dropped",
+    ruleOrPrerequisiteDropped: "would be dropped",
+    noPrerequisitesLeft: "no prerequisites would be left, so the copy's rules would apply to every context",
     skippedSourceEnvironmentsHeading: "Source environments that would be skipped:",
     tagCreated: "would be created",
     tagSkipped: "would be skipped",
@@ -53,22 +56,56 @@ type PlannedEnvironment = CopyPlan["environments"][number];
 
 type DroppedRule = PlannedEnvironment["droppedRules"][number];
 
+type DroppedPrerequisite = PlannedEnvironment["droppedPrerequisites"][number];
+
 const droppedRuleDescription = (wordedPlan: WordedPlan, droppedRule: DroppedRule): string =>
-  `rule ${droppedRule.position} ${wordedPlan.wording.ruleDropped}: ` +
+  `rule ${droppedRule.position} ${wordedPlan.wording.ruleOrPrerequisiteDropped}: ` +
   `${wordedPlan.destinationProjectSlug} has no segment ${droppedRule.segmentKey}`;
 
-const environmentColumnsOf = (wordedPlan: WordedPlan, environment: PlannedEnvironment): string[] => [
-  environmentLabel(environment),
-  `from ${environment.sourceSlug}`,
-  `${environment.rulesCopied} ${plural(environment.rulesCopied, "rule", "rules")} ${wordedPlan.wording.rulesCopied}`,
-  ...(environment.droppedRules.length === 0
-    ? []
-    : [
-        environment.droppedRules
-          .map((droppedRule) => droppedRuleDescription(wordedPlan, droppedRule))
-          .join("; "),
-      ]),
+const DROPPED_PREREQUISITE_REASONS: Readonly<
+  Record<string, (configKey: string, destinationProjectSlug: string) => string>
+> = {
+  "config-not-in-project": (configKey, destinationProjectSlug) =>
+    `${destinationProjectSlug} has no config ${configKey}`,
+  "type-differs": (configKey, destinationProjectSlug) =>
+    `${configKey} in ${destinationProjectSlug} has another type`,
+  "target-value-never-served": (configKey, destinationProjectSlug) =>
+    `${configKey} in ${destinationProjectSlug} cannot serve every value the prerequisite tests`,
+  "not-available-to-sdk-kind": (configKey, destinationProjectSlug) =>
+    `${configKey} in ${destinationProjectSlug} is not available to every kind of SDK the copy is available to`,
+  "chain-too-long": (_configKey, destinationProjectSlug) =>
+    `it would make a chain of too many configs in ${destinationProjectSlug}`,
+  "already-in-list": (configKey, destinationProjectSlug) =>
+    `${configKey} in ${destinationProjectSlug} is already a prerequisite of the copy`,
+};
+
+const droppedPrerequisiteDescription = (
+  { destinationProjectSlug, wording }: WordedPlan,
+  { configKey, reason }: DroppedPrerequisite,
+): string =>
+  `prerequisite ${configKey} ${wording.ruleOrPrerequisiteDropped}: ` +
+  (DROPPED_PREREQUISITE_REASONS[reason]?.(configKey, destinationProjectSlug) ?? reason);
+
+const losesEveryPrerequisite = (environment: PlannedEnvironment): boolean =>
+  environment.droppedPrerequisites.length > 0 && environment.prerequisitesCopied === 0;
+
+const droppedDescriptions = (wordedPlan: WordedPlan, environment: PlannedEnvironment): string[] => [
+  ...environment.droppedRules.map((droppedRule) => droppedRuleDescription(wordedPlan, droppedRule)),
+  ...environment.droppedPrerequisites.map((droppedPrerequisite) =>
+    droppedPrerequisiteDescription(wordedPlan, droppedPrerequisite),
+  ),
+  ...(losesEveryPrerequisite(environment) ? [wordedPlan.wording.noPrerequisitesLeft] : []),
 ];
+
+const environmentColumnsOf = (wordedPlan: WordedPlan, environment: PlannedEnvironment): string[] => {
+  const descriptions = droppedDescriptions(wordedPlan, environment);
+  return [
+    environmentLabel(environment),
+    `from ${environment.sourceSlug}`,
+    `${environment.rulesCopied} ${plural(environment.rulesCopied, "rule", "rules")} ${wordedPlan.wording.rulesCopied}`,
+    ...(descriptions.length === 0 ? [] : [descriptions.join("; ")]),
+  ];
+};
 
 type SkippedSourceEnvironmentReason =
   | { reason: "no-destination-environment" }

@@ -6,6 +6,7 @@ import {
   requestLinesOf,
   startBrowseAdminApi,
 } from "./support/browse-admin-api.js";
+import { productionEnvironment, testEnvironment } from "./support/evaluate-admin-api.js";
 import { createSandbox } from "./support/sandbox.js";
 
 const archiveConfig = async (baseUrl: string, commandLineArguments: string[]) => {
@@ -76,6 +77,27 @@ describe("configs archive", () => {
   });
 });
 
+const configInUse = {
+  status: 409,
+  body: {
+    error: "The config is a prerequisite of 2 configs",
+    code: "CONFIG_IN_USE",
+    refusedChange: { change: "archive" },
+    usages: [
+      {
+        configId: "config-express-pay",
+        configKey: "express-pay",
+        environmentIds: [productionEnvironment.id],
+      },
+      {
+        configId: "config-gift-wrap",
+        configKey: "gift-wrap",
+        environmentIds: [testEnvironment.id, productionEnvironment.id],
+      },
+    ],
+  },
+};
+
 describe("configs archive failures", () => {
   it("exits 2 saying no config in the project has the key, with no further request, when the API answers 404 with an empty body", async () => {
     const adminApi = await startBrowseAdminApi({ "/configs/new-chekout": { status: 404, body: {} } });
@@ -102,6 +124,65 @@ describe("configs archive failures", () => {
     expect(requestLinesOf(adminApi)).toEqual([
       "GET /v1/projects",
       `DELETE ${projectPath("/configs/new-chekout")}`,
+    ]);
+  });
+
+  it("exits 2 naming each config that has the config as a prerequisite and their environments by slug when the API refuses with CONFIG_IN_USE", async () => {
+    const adminApi = await startBrowseAdminApi({ "/configs/new-checkout": configInUse });
+
+    const { exitCode, stdout, stderr } = await archiveConfig(adminApi.baseUrl, ["new-checkout"]);
+
+    expect(exitCode).toEqual(2);
+    expect(stdout).toEqual("");
+    expect(stderr.split("\n")).toEqual([
+      "Error: The config new-checkout is a prerequisite of 2 configs, so it was not archived:",
+      "  express-pay in production",
+      "  gift-wrap in test, production",
+      "Remove it from their prerequisites first, with configdirector targeting-rules set.",
+      "",
+    ]);
+    expect(requestLinesOf(adminApi)).toEqual([
+      "GET /v1/projects",
+      `DELETE ${projectPath("/configs/new-checkout")}`,
+      `GET ${projectPath("/environments")}`,
+    ]);
+  });
+
+  it("names the environments of the CONFIG_IN_USE refusal by id when the token cannot read environments", async () => {
+    const adminApi = await startBrowseAdminApi({
+      "/configs/new-checkout": configInUse,
+      "/environments": {
+        status: 403,
+        body: {
+          error: "The API token is missing the `environments:read` permission.",
+          code: "INSUFFICIENT_PERMISSIONS",
+        },
+      },
+    });
+
+    const { exitCode, stdout, stderr } = await archiveConfig(adminApi.baseUrl, ["new-checkout"]);
+
+    expect(exitCode).toEqual(2);
+    expect(stdout).toEqual("");
+    expect(stderr.split("\n").slice(1, 3)).toEqual([
+      `  express-pay in ${productionEnvironment.id}`,
+      `  gift-wrap in ${testEnvironment.id}, ${productionEnvironment.id}`,
+    ]);
+  });
+
+  it("exits 2 reporting an unexpected response, with no further request, when the API answers 409 for another reason", async () => {
+    const adminApi = await startBrowseAdminApi({
+      "/configs/new-checkout": { status: 409, body: { error: "Try again", code: "CONFLICT" } },
+    });
+
+    const { exitCode, stdout, stderr } = await archiveConfig(adminApi.baseUrl, ["new-checkout"]);
+
+    expect(exitCode).toEqual(2);
+    expect(stdout).toEqual("");
+    expect(stderr).toContain("HTTP 409");
+    expect(requestLinesOf(adminApi)).toEqual([
+      "GET /v1/projects",
+      `DELETE ${projectPath("/configs/new-checkout")}`,
     ]);
   });
 

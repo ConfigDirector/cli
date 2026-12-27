@@ -9,18 +9,20 @@ import type {
 } from "../admin-api/AdminApiClient.js";
 import { ApiValidationError, ifPermitted } from "../admin-api/admin-api-errors.js";
 import type { CreateConfigRequest, CreatedConfig } from "../admin-api/config-creation.js";
+import type { ConfigUsage } from "../admin-api/config-usages.js";
 import type { ConfigWithTargetingRules } from "../admin-api/config-with-targeting-rules.js";
 import type { RunEndRequest } from "../admin-api/experiment-runs.js";
 import { alignedColumns, alignedListing, type ListingOptions } from "../aligned-columns.js";
 import { CliError } from "../CliError.js";
 import type { CommandContext, CommandOutput } from "../CommandContext.js";
+import { describeConfigUsage } from "../config-usage-text.js";
 import { availabilityDescription, configText } from "../configs/config-text.js";
 import { copyPlanText, type ConfigCopying, type CopyMode } from "../configs/copy-plan-text.js";
 import { environmentMappingOf } from "../configs/environment-mapping.js";
 import { newConfigOf, type NewConfig, type NewConfigOptions } from "../configs/new-config.js";
 import { runsText, shippedVariationText, stoppedRunText } from "../configs/run-text.js";
 import { findVariationToShip } from "../configs/variation-selection.js";
-import { findEnvironmentBySlug } from "../environment-selection.js";
+import { environmentSlugsById, findEnvironmentBySlug } from "../environment-selection.js";
 import { ExitCode } from "../ExitCode.js";
 import { listedWithAnd } from "../listed-with-and.js";
 import { plural } from "../plural.js";
@@ -460,24 +462,41 @@ export const stopRun = async (
   };
 };
 
+const configInUseError = (
+  configKey: string,
+  usages: ConfigUsage[],
+  environmentSlugs: ReadonlyMap<string, string>,
+): CliError =>
+  new CliError(
+    [
+      `The config ${configKey} is a prerequisite of ${usages.length} ` +
+        `${plural(usages.length, "config", "configs")}, so it was not archived:`,
+      ...usages.map((usage) => `  ${describeConfigUsage(usage, environmentSlugs)}`),
+      "Remove it from their prerequisites first, with configdirector targeting-rules set.",
+    ].join("\n"),
+  );
+
 export const archiveConfig = async (
   context: CommandContext,
   [configKey]: readonly [string],
 ): Promise<CommandOutput> => {
   const { client, project } = await connectToLinkedProject(context);
-  const outcome = await client.archiveConfig(project.id, configKey);
-  if (outcome === "not-found") {
-    throw new CliError(`No config in ${project.slug} has the key "${configKey}".`);
+  const archiveOutcome = await client.archiveConfig(project.id, configKey);
+  switch (archiveOutcome.outcome) {
+    case "archived":
+      return {
+        json: { archivedConfigKey: configKey },
+        text: [
+          `Archived ${configKey} in ${project.slug}. It can be restored from the dashboard for 30 days.`,
+          "",
+        ].join("\n"),
+        exitCode: ExitCode.success,
+      };
+    case "not-found":
+      throw new CliError(`No config in ${project.slug} has the key "${configKey}".`);
+    case "in-use":
+      throw configInUseError(configKey, archiveOutcome.usages, await environmentSlugsById(client, project));
   }
-
-  return {
-    json: { archivedConfigKey: configKey },
-    text: [
-      `Archived ${configKey} in ${project.slug}. It can be restored from the dashboard for 30 days.`,
-      "",
-    ].join("\n"),
-    exitCode: ExitCode.success,
-  };
 };
 
 type LatestEvaluation = ConfigActivity["latestEvaluations"][number];

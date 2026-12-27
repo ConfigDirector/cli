@@ -5,6 +5,9 @@ const headedListLines = (heading: string, items: string[]): string[] => [
   ...items.map((item) => `  ${item}`),
 ];
 
+const listSectionLines = (heading: string, items: string[]): string[] =>
+  items.length === 0 ? [] : [...headedListLines(heading, items), ""];
+
 const operatorsByTargetTypeLines = (operatorsByTargetType: Record<string, string[]>): string[] => [
   "Operators per target type:",
   ...Object.entries(operatorsByTargetType).flatMap(([targetType, operators]) => [
@@ -26,4 +29,6 @@ export const targetingRulesReferenceText = (reference: TargetingRulesReference):
     "",
     ...operatorsByTargetTypeLines(reference.operatorsByTargetType),
     "",
+    ...listSectionLines("Prerequisite operators:", reference.prerequisiteOperators),
+    ...listSectionLines("Types a prerequisite config can have:", reference.prerequisiteConfigTypes),
   ].join("\n");

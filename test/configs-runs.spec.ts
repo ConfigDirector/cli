@@ -1671,7 +1671,49 @@ const shipBodies = (adminApi: Awaited<ReturnType<typeof startShipAdminApi>>) =>
     .filter((request) => request.method === "POST" && request.path === projectPath(shipPath))
     .map((request) => request.body);
 
+const newCheckoutId = "5d0e6c1a-9b7e-4f2a-8c3d-1e2f3a4b5c6d";
+
+const experimentWithPrerequisite: StubReply = {
+  status: 200,
+  body: {
+    ...experiment,
+    targets: [
+      {
+        ...targetingRulesOf([proPlanRule]),
+        defaultValue: "Try it free for 14 days",
+        defaultVariationId: treatmentId,
+        prerequisites: [
+          {
+            configId: newCheckoutId,
+            configKey: "new-checkout",
+            operator: "is one of",
+            targetValues: ["true"],
+          },
+        ],
+        prerequisitesNotMetValue: "Start free trial",
+        prerequisitesNotMetVariationId: controlId,
+      },
+    ],
+  },
+};
+
 describe("configs ship", () => {
+  it("prints the prerequisites and the not-met value the ship left in place", async () => {
+    const adminApi = await startShipAdminApi(experimentWithPrerequisite);
+
+    const { exitCode, stdout } = await ship(adminApi.baseUrl, "treatment-a");
+
+    expect(exitCode).toEqual(0);
+    expect(stdout.split("\n").slice(-6)).toEqual([
+      "production (live)",
+      `  Prerequisite: new-checkout (${newCheckoutId}) is one of true`,
+      "  Not-met value: control (Start free trial)",
+      "  1. plan is one of pro: control (Start free trial)",
+      "  Default targeting rule: treatment-a (Try it free for 14 days)",
+      "",
+    ]);
+  });
+
   it("ships the variation --variation names in a live environment, asking nothing, and prints the rules it saved", async () => {
     const adminApi = await startShipAdminApi(shippedTreatment);
 
@@ -1918,6 +1960,22 @@ describe("configs stop", () => {
       "GET /v1/projects",
       `GET ${projectPath("/environments")}`,
       `POST ${projectPath(stopPath)}`,
+    ]);
+  });
+
+  it("prints the prerequisites and the not-met value the stop left in place", async () => {
+    const adminApi = await startBrowseAdminApi({ [stopPath]: experimentWithPrerequisite });
+
+    const { exitCode, stdout } = await stop(adminApi.baseUrl);
+
+    expect(exitCode).toEqual(0);
+    expect(stdout.split("\n").slice(-6)).toEqual([
+      "production (live)",
+      `  Prerequisite: new-checkout (${newCheckoutId}) is one of true`,
+      "  Not-met value: control (Start free trial)",
+      "  1. plan is one of pro: control (Start free trial)",
+      "  Default targeting rule: treatment-a (Try it free for 14 days)",
+      "",
     ]);
   });
 

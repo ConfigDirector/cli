@@ -1,12 +1,15 @@
 import * as v from "valibot";
+import { ConfigUsageSchema } from "./config-usages.js";
+import { prerequisitesSchemaEntries } from "./prerequisites.js";
 import { RuleSchema } from "./targeting-rules.js";
 import { VariationSchema } from "./variations.js";
 
 const TargetingRulesInEnvironmentSchema = v.object({
-  environment: v.object({ slug: v.string(), live: v.boolean() }),
+  environment: v.object({ id: v.string(), slug: v.string(), live: v.boolean() }),
   rules: v.array(RuleSchema),
   defaultValue: v.string(),
   defaultVariationId: v.optional(v.string()),
+  ...prerequisitesSchemaEntries,
 });
 
 export type TargetingRulesInEnvironment = v.InferOutput<typeof TargetingRulesInEnvironmentSchema>;
@@ -76,6 +79,7 @@ export const ConfigWithTargetingRulesSchema = v.intersect([
     tags: v.array(v.object({ name: v.string() })),
     variations: v.array(VariationSchema),
     targets: v.array(TargetingRulesInEnvironmentSchema),
+    usages: v.optional(v.array(ConfigUsageSchema), []),
   }),
   ConfigTypeSchema,
 ]);
