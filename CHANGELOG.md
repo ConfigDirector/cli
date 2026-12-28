@@ -15,6 +15,7 @@ All notable changes to `@configdirector/cli` are documented here. The format fol
 ### Changed
 
 - `configdirector configs archive` lists the configs that have the config as a prerequisite, with their environments, when ConfigDirector refuses to archive it for that reason. Earlier versions show only the status 409.
+- `configdirector evaluate` says when a context was served the not-met value, and names the prerequisite that is not met, as in `false, the not-met value: the prerequisite new-checkout is not met`. Earlier versions say that the default targeting rule served it.
 
 ## [0.29.0] - 2026-12-18
 

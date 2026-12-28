@@ -57,6 +57,12 @@ const RuleExplanationSchema = v.object({
 
 export type RuleExplanation = v.InferOutput<typeof RuleExplanationSchema>;
 
+const PrerequisiteExplanationSchema = v.object({
+  configId: v.string(),
+  configKey: v.optional(v.string()),
+  met: v.optional(v.boolean()),
+});
+
 export const ConfigEvaluationSchema = v.object({
   key: v.string(),
   environment: v.object({ name: v.string() }),
@@ -67,6 +73,7 @@ export const ConfigEvaluationSchema = v.object({
     v.object({ kind: v.literal("rule"), ruleId: v.string() }),
     v.object({ kind: v.literal("default") }),
   ]),
+  prerequisites: v.optional(v.array(PrerequisiteExplanationSchema), []),
   rules: v.array(RuleExplanationSchema),
   targetingRules: v.object({
     rules: v.array(RuleSchema),

@@ -47,6 +47,11 @@ const servedValueDescription = (evaluation: ConfigEvaluation): string =>
     : describeValue(evaluation.value, evaluation.variationId, evaluation.variations);
 
 const servedByDescription = (evaluation: ConfigEvaluation): string => {
+  const prerequisiteNotMet = evaluation.prerequisites.find((prerequisite) => prerequisite.met === false);
+  if (prerequisiteNotMet !== undefined) {
+    const prerequisiteConfig = prerequisiteNotMet.configKey ?? prerequisiteNotMet.configId;
+    return `the not-met value: the prerequisite ${prerequisiteConfig} is not met`;
+  }
   const { servedBy } = evaluation;
   switch (servedBy.kind) {
     case "rule":

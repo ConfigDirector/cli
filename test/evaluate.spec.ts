@@ -234,6 +234,108 @@ describe("evaluate", () => {
   });
 });
 
+describe("evaluate a config with prerequisites", () => {
+  const newCheckoutId = "5d0e6c1a-9b7e-4f2a-8c3d-1e2f3a4b5c6d";
+  const giftWrapId = "6e1f7d2b-0c8f-4a3b-9d4e-2f3a4b5c6d7e";
+
+  const evaluateExpressPay = async (overrides: object) => {
+    const adminApi = await startEvaluateAdminApi({
+      key: "express-pay",
+      evaluateReply: { status: 200, body: evaluationOf({ key: "express-pay", ...overrides }) },
+    });
+    return evaluate(adminApi.baseUrl, ["express-pay", "--environment", "production", "--context-id", "123"]);
+  };
+
+  it("says the not-met value was served, naming the prerequisite that is not met, and that no rule was evaluated", async () => {
+    const { exitCode, stdout, stderr } = await evaluateExpressPay({
+      value: "false",
+      servedBy: { kind: "default" },
+      reason: "prerequisite-not-met",
+      prerequisites: [
+        {
+          configId: giftWrapId,
+          configKey: "gift-wrap",
+          value: "true",
+          servedBy: { kind: "default" },
+          met: true,
+        },
+        {
+          configId: newCheckoutId,
+          configKey: "new-checkout",
+          value: "false",
+          servedBy: { kind: "default" },
+          met: false,
+        },
+        { configId: "7f2a8e3c-1d9a-4b4c-8e5f-3a4b5c6d7e8f", configKey: "saved-cards" },
+      ],
+      rules: [
+        {
+          ruleId: "rule-everyone",
+          outcome: "not-evaluated",
+          rolloutSkippedNoIdentifier: false,
+          conditions: [],
+        },
+      ],
+      targetingRules: {
+        ...targetingRulesOf([
+          {
+            id: "rule-everyone",
+            type: "percentage",
+            target: "percentage",
+            order: 0,
+            percentages: [{ id: "share-everyone", percentage: 100, value: true }],
+          },
+        ]),
+        defaultValue: "true",
+      },
+    });
+
+    expect(exitCode).toEqual(0);
+    expect(stderr).toEqual("");
+    expect(stdout.split("\n")).toEqual([
+      "express-pay in Production for user 123",
+      "",
+      "false, the not-met value: the prerequisite new-checkout is not met",
+      "",
+      "1. 100% get true   not evaluated",
+      "Default targeting rule: true",
+      "",
+    ]);
+  });
+
+  it("names a prerequisite config that no longer exists by its id", async () => {
+    const { stdout } = await evaluateExpressPay({
+      value: "false",
+      servedBy: { kind: "default" },
+      reason: "prerequisite-not-met",
+      prerequisites: [{ configId: newCheckoutId, met: false }],
+    });
+
+    expect(stdout.split("\n")[2]).toEqual(
+      `false, the not-met value: the prerequisite ${newCheckoutId} is not met`,
+    );
+  });
+
+  it("says the default targeting rule served the value when every prerequisite is met and no rule matched", async () => {
+    const { stdout } = await evaluateExpressPay({
+      value: "false",
+      servedBy: { kind: "default" },
+      reason: "found-match",
+      prerequisites: [
+        {
+          configId: newCheckoutId,
+          configKey: "new-checkout",
+          value: "true",
+          servedBy: { kind: "default" },
+          met: true,
+        },
+      ],
+    });
+
+    expect(stdout.split("\n")[2]).toEqual("false, served by the default targeting rule");
+  });
+});
+
 const segmentOf = (id: string, key: string, name: string) => ({
   id,
   projectId: webApp.id,

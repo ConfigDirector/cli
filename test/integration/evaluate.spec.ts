@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { adminApiUnderTest, firstEnvironmentOf } from "./support/admin-api-under-test.js";
 import { jsonOf, startCliUnderTest, uniqueKey } from "./support/built-cli.js";
-import { createBooleanFlag, setProPlanRule, setEveryoneGetsTrue } from "./support/fixtures.js";
+import {
+  createBooleanFlag,
+  createPrerequisiteAndDependentConfig,
+  setEveryoneGetsTrue,
+  setProPlanRule,
+} from "./support/fixtures.js";
 
 type ConfigEvaluation = {
   key: string;
@@ -88,6 +93,34 @@ describe.skipIf(adminApiUnderTest() === undefined)("evaluate against the Admin A
     );
     expect(evaluation.rules).toEqual([
       expect.objectContaining({ outcome: "not-matched", rolloutSkippedNoIdentifier: true }),
+    ]);
+  });
+
+  it("says the not-met value was served to a context that fails a prerequisite, whichever rule it matches", async () => {
+    const cli = await startCliUnderTest();
+    const environment = await firstEnvironmentOf(cli.adminApi, cli.project);
+    const { prerequisiteConfig, dependentConfigKey } = await createPrerequisiteAndDependentConfig(
+      cli,
+      environment.slug,
+    );
+
+    const explanation = await cli.run([
+      "evaluate",
+      dependentConfigKey,
+      "--environment",
+      environment.slug,
+      "--context-id",
+      "123",
+      "--context-trait",
+      "plan=pro",
+    ]);
+
+    expect(explanation.exitCode).toEqual(0);
+    expect(explanation.stdout.split("\n").slice(2, 6)).toEqual([
+      `false, the not-met value: the prerequisite ${prerequisiteConfig.key} is not met`,
+      "",
+      "1. plan is one of pro: true   not evaluated",
+      "Default targeting rule: false",
     ]);
   });
 
