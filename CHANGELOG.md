@@ -4,6 +4,8 @@ All notable changes to `@configdirector/cli` are documented here. The format fol
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-30
+
 ### Added
 
 - `configdirector configs get` shows a config's prerequisites in each environment before its rules, each with the prerequisite config's key and ID, the operator and the target values, as in `Prerequisite: new-checkout (5d0e6c1a-9b7e-4f2a-8c3d-1e2f3a4b5c6d) is one of true`, then the not-met value, which a context that fails a prerequisite is served. `configs ship` and `configs stop` show them with the rules they print.
